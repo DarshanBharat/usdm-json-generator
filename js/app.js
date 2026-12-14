@@ -1513,14 +1513,42 @@ function init() {
   };
   document.getElementById('btn-top-download').addEventListener('click', doDownload);
   document.getElementById('btn-pane-download').addEventListener('click', doDownload);
+  document.getElementById('btn-pane-download-py').addEventListener('click', () => downloadSingleBackendFile('server.py'));
 
   document.getElementById('btn-toggle-issues').addEventListener('click', () => {
     appState.showIssues = !appState.showIssues;
     refreshJsonPane();
   });
 
+  loadLatestCommitTime();
   refreshJsonPane();
   renderWorkspace();
+}
+
+async function loadLatestCommitTime() {
+  const el = document.getElementById('build-commit-meta');
+  if (!el) return;
+  try {
+    const resp = await fetch('https://api.github.com/repos/DarshanBharat/usdm-json-generator/commits/main');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const sha = (data.sha || '').slice(0, 7);
+    const iso = data.commit?.committer?.date || data.commit?.author?.date;
+    if (iso) {
+      const dt = new Date(iso);
+      const formatted = dt.toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      el.textContent = `Commit ${sha} · ${formatted}`;
+      el.title = `Latest GitHub commit ${sha} at ${dt.toISOString()}`;
+    }
+  } catch {
+    // Keep baked-in fallback timestamp if offline or rate-limited
+  }
 }
 
 init();

@@ -17,7 +17,7 @@
       <div class="brand-mark" aria-hidden="true">4.0</div>
       <div class="brand-text">
         <h1>USDM 4.0 Studio</h1>
-        <div class="brand-meta">CDISC DDF-RA v4.0.0 · CORE Rules · CT 2025-09-26</div>
+        <div class="brand-meta">CDISC USDM v4.0.0 · CORE · <span id="build-commit-meta" title="Latest deployed commit time">Updated 2026-12-14 07:00 UTC</span></div>
       </div>
     </div>
 
@@ -62,7 +62,10 @@
 
       <div class="json-toolbar">
         <span id="active-study-filename" class="brand-meta">study_usdm_v4.json</span>
-        <button id="btn-pane-download" class="btn btn-primary btn-sm">Download .json</button>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-pane-download-py" class="btn btn-sm" title="Download Python CDISC CORE / usdm4 validator script (server.py)">Download .py</button>
+          <button id="btn-pane-download" class="btn btn-primary btn-sm">Download .json</button>
+        </div>
       </div>
 
       <pre id="json-viewer" class="json-viewer"></pre>
