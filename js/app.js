@@ -5,7 +5,7 @@ import { buildUsdmJson, parseUsdmToState } from './usdm-builder.js';
 import { validateUsdm } from './usdm-validator.js';
 import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
 import { REFERENCE_SCENARIOS, generateRandomFullStudy, enrichToFullFeature } from './usdm-reference-scenarios.js';
-import { BACKEND_FILES } from './backend-bundle.js';
+import { BACKEND_FILES } from './backend-bundle.js?v=202612140709';
 import { createZipBlob } from './zip-writer.js';
 
 const appState = {

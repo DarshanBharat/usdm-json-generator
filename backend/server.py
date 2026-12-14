@@ -4,11 +4,13 @@ USDM 4.0 Studio — Local Python CDISC CORE & Official USDM v4.0.0 Validator Bac
 
 Run locally:
     python3 server.py
+    python3 server.py --port 8765
 
 Then open USDM 4.0 Studio (even on GitHub Pages) and click "Run Python CORE Check"
-using Backend URL: http://localhost:8000
+using the URL printed below (e.g. http://127.0.0.1:8000).
 """
 
+import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -17,8 +19,14 @@ import subprocess
 import tempfile
 import traceback
 
-HOST = os.environ.get("USDM_BACKEND_HOST", "127.0.0.1")
-PORT = int(os.environ.get("USDM_BACKEND_PORT", "8000"))
+DEFAULT_HOST = os.environ.get("USDM_BACKEND_HOST", "127.0.0.1")
+DEFAULT_PORT = int(os.environ.get("USDM_BACKEND_PORT", "8000"))
+FALLBACK_PORTS = [8000, 8001, 8080, 8765, 8888, 9000, 0]
+
+
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 def detect_engines():
@@ -152,17 +160,23 @@ class ValidatorHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, code, data):
         body = json.dumps(data, indent=2).encode("utf-8")
-        self.send_response(code)
-        self._send_cors()
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self._send_cors()
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self._send_cors()
-        self.end_headers()
+        try:
+            self.send_response(204)
+            self._send_cors()
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
 
     def do_GET(self):
         if self.path in ("/", "/health"):
@@ -204,10 +218,36 @@ class ValidatorHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": traceback.format_exc()})
 
 
+def bind_server(host, preferred_port):
+    candidates = [preferred_port] + [p for p in FALLBACK_PORTS if p != preferred_port]
+    last_err = None
+    for port in candidates:
+        try:
+            srv = ReusableThreadingHTTPServer((host, port), ValidatorHandler)
+            return srv, srv.server_address[1]
+        except OSError as exc:
+            last_err = exc
+            if port == preferred_port:
+                print(f"[Notice] Port {port} unavailable ({exc}); trying next free port...")
+    raise OSError(f"Could not bind any local port on {host}: {last_err}")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="USDM 4.0 Studio Python Validator Backend")
+    parser.add_argument("--host", default=DEFAULT_HOST, help="Bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Preferred port (default: 8000)")
+    args = parser.parse_args()
+
+    server, actual_port = bind_server(args.host, args.port)
     engines = detect_engines()
-    print(f"USDM 4.0 Studio Python Validator Backend listening on http://{HOST}:{PORT}")
+    print(f"USDM 4.0 Studio Python Validator Backend listening on http://{args.host}:{actual_port}")
+    if actual_port != args.port:
+        print(f"  -> Update 'Local Python Backend URL' in USDM 4.0 Studio to: http://{args.host}:{actual_port}")
     print(f"  - usdm4 Pydantic engine:  {'READY' if engines['usdm4']['available'] else 'NOT INSTALLED (pip install usdm4)'}")
     print(f"  - CDISC CORE CLI ('core'): {'READY (' + engines['cdisc_core_cli']['path'] + ')' if engines['cdisc_core_cli']['available'] else 'NOT FOUND ON PATH'}")
     print("Press Ctrl+C to stop.")
-    ThreadingHTTPServer((HOST, PORT), ValidatorHandler).serve_forever()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down.")
+        server.server_close()
