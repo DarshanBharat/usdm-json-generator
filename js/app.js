@@ -906,9 +906,13 @@ function renderImportView() {
       <div class="card-header">
         <div>
           <h3 class="card-title">Official Python CDISC CORE &amp; usdm4 Backend</h3>
-          <p class="card-subtitle">Download the turnkey Python backend (<code>server.py</code>, <code>cli_validate.py</code>, <code>requirements.txt</code>, <code>Dockerfile</code>) to run official <code>usdm4</code> + CDISC CORE CLI validation locally and connect it directly to this page.</p>
+          <p class="card-subtitle">GitHub Pages is static (no online Python server). Download a <code>.py</code> script or full ZIP to run official <code>usdm4</code> + CDISC CORE CLI locally on your computer, then optionally connect this page to <code>http://127.0.0.1:8000</code>.</p>
         </div>
-        <button id="btn-download-backend" class="btn btn-primary btn-sm" data-action="download-backend">Download Python Backend (ZIP)</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="btn-download-server-py" class="btn btn-sm" data-action="download-backend-file" data-file="server.py">Download server.py</button>
+          <button id="btn-download-cli-py" class="btn btn-sm" data-action="download-backend-file" data-file="cli_validate.py">Download cli_validate.py</button>
+          <button id="btn-download-backend" class="btn btn-primary btn-sm" data-action="download-backend">Download ZIP</button>
+        </div>
       </div>
 
       <div class="form-grid" style="align-items:end;">
@@ -1368,10 +1372,25 @@ function handleAction(action, data) {
     showToast('Loaded imported study into Study Builder!');
   } else if (action === 'download-backend') {
     downloadPythonBackendZip();
+  } else if (action === 'download-backend-file') {
+    downloadSingleBackendFile(data.file);
   } else if (action === 'test-backend') {
     testPythonBackend();
   } else if (action === 'run-backend-check') {
     runPythonBackendValidation();
+  }
+}
+
+async function downloadSingleBackendFile(filename) {
+  if (!filename) return;
+  try {
+    const resp = await fetch(`backend/${filename}`);
+    if (!resp.ok) throw new Error(`Could not fetch backend/${filename} (HTTP ${resp.status})`);
+    const text = await resp.text();
+    downloadFile(filename, text, 'text/x-python');
+    showToast(`Downloaded ${filename}!`);
+  } catch (err) {
+    showToast(`Download failed: ${err.message}`);
   }
 }
 
