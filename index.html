@@ -80,7 +80,10 @@
 
     <div class="drawer-toolbar">
       <span id="active-study-filename" class="brand-meta">study_usdm_v4.json</span>
-      <button id="btn-pane-download" class="btn btn-primary btn-sm">Download .json</button>
+      <div style="display:flex;gap:6px;">
+        <button id="btn-drawer-pyscript" class="btn btn-sm" title="Run official CDISC usdm4 + 260 DDF rules in Python via PyScript">Run PyScript (260 Rules)</button>
+        <button id="btn-pane-download" class="btn btn-primary btn-sm">Download .json</button>
+      </div>
     </div>
 
     <pre id="json-viewer" class="json-viewer"></pre>
@@ -88,6 +91,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js?v=202612140945"></script>
+  <script type="module" src="js/app.js?v=202612141046"></script>
 </body>
 </html>

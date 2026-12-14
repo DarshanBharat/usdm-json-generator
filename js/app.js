@@ -6,13 +6,13 @@ import { validateUsdm } from './usdm-validator.js';
 import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
 import { REFERENCE_SCENARIOS, generateRandomFullStudy, enrichToFullFeature } from './usdm-reference-scenarios.js';
 import { BACKEND_FILES } from './backend-bundle.js?v=202612140945';
-import { runPyScriptValidation } from './pyscript-runner.js?v=202612141042';
+import { runPyScriptValidation } from './pyscript-runner.js?v=202612141046';
 import { createZipBlob } from './zip-writer.js';
 
 const appState = {
   activeTab: 'templates',
   exploreSegment: 'reference', // 'reference' | 'templates'
-  validateSegment: 'browser',  // 'browser' | 'pyscript' | 'python'
+  validateSegment: 'pyscript', // 'pyscript' | 'browser' | 'python'
   builderSection: 'overview',
   activeTemplateId: TEMPLATES[0].id,
   activeReferenceJson: null,
@@ -956,11 +956,11 @@ function renderValidateView() {
     <div class="card">
       <div class="card-header">
         <div>
-          <h3 class="card-title">In-Browser Python Validator (PyScript + Official CDISC usdm4)</h3>
-          <p class="card-subtitle">Runs real Python (Pyodide WebAssembly) and official CDISC <code>usdm4</code> Pydantic v2 validation directly in your browser — zero install, zero server, zero socket errors.</p>
+          <h3 class="card-title">In-Browser Python Validator (PyScript · usdm4 + 260 DDF Rules)</h3>
+          <p class="card-subtitle">Runs real Python (Pyodide WebAssembly), official CDISC <code>usdm4</code> Pydantic v2 models, and all <strong>260 official CDISC <code>rule_ddf*.py</code> conformance rules</strong> directly in your browser — zero server, zero install, zero socket errors.</p>
         </div>
         <button id="btn-run-pyscript" class="btn btn-primary btn-sm" data-action="run-pyscript-check" ${appState.pyscriptBusy ? 'disabled' : ''}>
-          ${appState.pyscriptBusy ? 'Running Python...' : 'Run PyScript Validation'}
+          ${appState.pyscriptBusy ? 'Running Python...' : 'Run PyScript (260 Rules)'}
         </button>
       </div>
 
@@ -971,34 +971,48 @@ function renderValidateView() {
 
       ${pr ? `
         <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
             <strong>PyScript Result (${esc(pr.targetName)}):</strong>
-            <span class="badge ${pr.valid ? 'badge-valid' : 'badge-error'}">${pr.valid ? '✓ PASS (usdm4 Pydantic v2)' : `✕ FAIL (${(pr.errors || []).length} errors)`}</span>
+            <span class="badge ${pr.pydanticValid ? 'badge-valid' : 'badge-error'}">Pydantic v2: ${pr.pydanticValid ? 'PASS' : 'FAIL'}</span>
+            ${pr.ruleStats ? `<span class="badge ${pr.ruleStats.failed === 0 ? 'badge-valid' : 'badge-warn'}">DDF Rules: ${pr.ruleStats.passed} passed / ${pr.ruleStats.failed} failed</span>` : ''}
             ${pr.pythonVersion ? `<span class="badge">Python ${esc(pr.pythonVersion)}</span>` : ''}
             ${pr.usdm4Version ? `<span class="badge">usdm4 ${esc(pr.usdm4Version)}</span>` : ''}
             ${pr.elapsedMs !== undefined ? `<span class="badge">${esc(pr.elapsedMs)} ms</span>` : ''}
           </div>
-          <div class="issue-item" style="margin-bottom:6px;">${esc(pr.message || '')}</div>
-          ${(pr.errors || []).map(e => `<div class="issue-item" style="border-left:3px solid var(--error);margin-top:4px;"><strong>[${esc(e.type || 'error')}]</strong> ${esc(e.loc)}: ${esc(e.msg)}</div>`).join('')}
+          ${pr.ruleStats ? `
+            <div class="stat-grid">
+              <div class="stat-box"><div class="stat-box-label">DDF Rules Run</div><div class="stat-box-val">${pr.ruleStats.total}</div></div>
+              <div class="stat-box"><div class="stat-box-label">Passed</div><div class="stat-box-val" style="color:var(--valid);">${pr.ruleStats.passed}</div></div>
+              <div class="stat-box"><div class="stat-box-label">Findings</div><div class="stat-box-val" style="color:${pr.ruleStats.failed ? 'var(--error)' : 'var(--valid)'};">${pr.ruleStats.failed}</div></div>
+              <div class="stat-box"><div class="stat-box-label">Not Impl.</div><div class="stat-box-val">${pr.ruleStats.notImplemented}</div></div>
+            </div>
+          ` : ''}
+          <div class="issue-item" style="margin-bottom:8px;">${esc(pr.message || '')}</div>
+          ${(pr.errors || []).map(e => `<div class="issue-item" style="border-left:3px solid var(--error);margin-top:4px;"><strong>[Pydantic · ${esc(e.type || 'error')}]</strong> ${esc(e.loc)}: ${esc(e.msg)}</div>`).join('')}
+          ${(pr.ruleFindings || []).length > 0 ? `
+            <div class="validation-issues" style="max-height:280px;margin-top:8px;">
+              ${pr.ruleFindings.map(r => `<div class="issue-item" style="border-left:3px solid ${String(r.level || '').toLowerCase() === 'warning' ? 'var(--warn)' : 'var(--error)'};"><strong>[${esc(r.rule_id || 'DDF')} · ${esc(r.level || r.status || '')}]</strong> ${esc(r.klass || '')} ${esc(r.path || '')}: ${esc(r.message || r.exception || '')}</div>`).join('')}
+            </div>
+          ` : ''}
         </div>
       ` : ''}
     </div>
   `;
 
   const seg = appState.validateSegment;
-  const activePane = seg === 'browser' ? browserPane : (seg === 'pyscript' ? pyscriptPane : pythonPane);
+  const activePane = seg === 'pyscript' ? pyscriptPane : (seg === 'browser' ? browserPane : pythonPane);
 
   return `
     <div class="view-header">
       <div>
         <h2>Validate &amp; Import</h2>
-        <p>Validate USDM JSON instantaneously in JS, run real Python (<code>usdm4</code>) right in the browser with <strong>PyScript</strong>, or download the local CLI.</p>
+        <p>Run official Python <strong>CDISC <code>usdm4</code> + 260 DDF conformance rules</strong> directly in your browser with PyScript, or upload/paste any JSON file.</p>
       </div>
     </div>
 
     <div class="segmented" role="tablist">
-      <button class="seg-btn ${seg === 'browser' ? 'active' : ''}" data-validate-seg="browser">Browser Validator (JS)</button>
-      <button class="seg-btn ${seg === 'pyscript' ? 'active' : ''}" data-validate-seg="pyscript">Python (PyScript)</button>
+      <button class="seg-btn ${seg === 'pyscript' ? 'active' : ''}" data-validate-seg="pyscript">Python (PyScript · 260 Rules)</button>
+      <button class="seg-btn ${seg === 'browser' ? 'active' : ''}" data-validate-seg="browser">Upload / Paste (JS)</button>
       <button class="seg-btn ${seg === 'python' ? 'active' : ''}" data-validate-seg="python">Local CLI (.py)</button>
     </div>
 
@@ -1584,6 +1598,14 @@ function init() {
   };
   document.getElementById('btn-top-download').addEventListener('click', doDownload);
   document.getElementById('btn-pane-download').addEventListener('click', doDownload);
+  document.getElementById('btn-drawer-pyscript').addEventListener('click', () => {
+    setDrawerOpen(false);
+    appState.activeTab = 'import';
+    appState.validateSegment = 'pyscript';
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    renderWorkspace();
+    runInBrowserPyScript();
+  });
 
   document.getElementById('btn-toggle-issues').addEventListener('click', () => {
     appState.showIssues = !appState.showIssues;
