@@ -5,6 +5,7 @@ import { buildUsdmJson, parseUsdmToState } from './usdm-builder.js';
 import { validateUsdm } from './usdm-validator.js';
 import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
 import { REFERENCE_SCENARIOS, generateRandomFullStudy, enrichToFullFeature } from './usdm-reference-scenarios.js';
+import { BACKEND_FILES } from './backend-bundle.js';
 import { createZipBlob } from './zip-writer.js';
 
 const appState = {
@@ -1381,35 +1382,23 @@ function handleAction(action, data) {
   }
 }
 
-async function downloadSingleBackendFile(filename) {
-  if (!filename) return;
-  try {
-    const resp = await fetch(`backend/${filename}`);
-    if (!resp.ok) throw new Error(`Could not fetch backend/${filename} (HTTP ${resp.status})`);
-    const text = await resp.text();
-    downloadFile(filename, text, 'text/x-python');
-    showToast(`Downloaded ${filename}!`);
-  } catch (err) {
-    showToast(`Download failed: ${err.message}`);
+function downloadSingleBackendFile(filename) {
+  if (!filename || !(filename in BACKEND_FILES)) {
+    showToast(`File not found: ${filename}`);
+    return;
   }
+  downloadFile(filename, BACKEND_FILES[filename], 'text/plain;charset=utf-8');
+  showToast(`Downloaded ${filename}!`);
 }
 
-async function downloadPythonBackendZip() {
-  const fileNames = ['server.py', 'cli_validate.py', 'requirements.txt', 'Dockerfile', 'README.md'];
-  try {
-    const entries = await Promise.all(
-      fileNames.map(async (name) => {
-        const resp = await fetch(`backend/${name}`);
-        if (!resp.ok) throw new Error(`Could not fetch backend/${name} (HTTP ${resp.status})`);
-        return { name: `usdm-core-backend/${name}`, content: await resp.text() };
-      })
-    );
-    const zipBlob = createZipBlob(entries);
-    downloadFile('usdm_core_python_backend.zip', zipBlob, 'application/zip');
-    showToast('Downloaded usdm_core_python_backend.zip!');
-  } catch (err) {
-    showToast(`Download failed: ${err.message}`);
-  }
+function downloadPythonBackendZip() {
+  const entries = Object.entries(BACKEND_FILES).map(([name, content]) => ({
+    name: `usdm-core-backend/${name}`,
+    content
+  }));
+  const zipBlob = createZipBlob(entries);
+  downloadFile('usdm_core_python_backend.zip', zipBlob, 'application/zip');
+  showToast('Downloaded usdm_core_python_backend.zip!');
 }
 
 function getBackendBaseUrl() {
@@ -1536,15 +1525,17 @@ async function loadLatestCommitTime() {
     const iso = data.commit?.committer?.date || data.commit?.author?.date;
     if (iso) {
       const dt = new Date(iso);
-      const formatted = dt.toLocaleString(undefined, {
+      const formatted = dt.toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
         year: 'numeric',
         month: 'short',
         day: '2-digit',
         hour: '2-digit',
-        minute: '2-digit'
+        minute: '2-digit',
+        hour12: true
       });
-      el.textContent = `Commit ${sha} · ${formatted}`;
-      el.title = `Latest GitHub commit ${sha} at ${dt.toISOString()}`;
+      el.textContent = `Commit ${sha} · ${formatted} IST`;
+      el.title = `Latest GitHub commit ${sha} (${formatted} IST)`;
     }
   } catch {
     // Keep baked-in fallback timestamp if offline or rate-limited
