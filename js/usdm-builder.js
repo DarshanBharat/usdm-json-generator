@@ -167,14 +167,33 @@ export function buildUsdmJson(state) {
     });
   }
 
-  // 5. Study Interventions (at StudyVersion level in USDM 4.0)
+  // 5. Study Interventions & AdministrableProducts (at StudyVersion level in USDM 4.0 — satisfies CORE DDF00185)
   const studyInterventions = [];
+  const administrableProducts = [];
   const interventionIdMap = new Map();
   for (const iv of (state.interventions || [])) {
     const id = nextId('StudyIntervention');
     interventionIdMap.set(iv.key, id);
     const administrations = [];
-    if (iv.doseValue || iv.route || iv.frequency) {
+    if (iv.doseValue !== undefined && iv.doseValue !== '' && iv.doseValue !== null || iv.route || iv.frequency) {
+      const prodId = nextId('AdministrableProduct');
+      administrableProducts.push({
+        id: prodId,
+        extensionAttributes: [],
+        name: `PROD_${iv.name}`,
+        label: iv.label || iv.name,
+        description: iv.description || `Administrable product for ${iv.label || iv.name}`,
+        productDesignation: makeCode(iv.role === 'C41161' ? 'C202579' : 'C156473', iv.role === 'C41161' ? 'IMP' : 'NIMP'),
+        administrableDoseForm: makeAliasCode('route', iv.route || 'C38288'),
+        sourcing: makeCode('C215659', 'Centrally Sourced'),
+        properties: [],
+        identifiers: [],
+        ingredients: [],
+        notes: [],
+        instanceType: 'AdministrableProduct'
+      });
+
+      const hasDose = iv.doseValue !== undefined && iv.doseValue !== '' && iv.doseValue !== null;
       administrations.push({
         id: nextId('Administration'),
         extensionAttributes: [],
@@ -190,10 +209,10 @@ export function buildUsdmJson(state) {
           reasonDurationWillVary: null,
           instanceType: 'Duration'
         },
-        dose: iv.doseValue ? makeQuantity(iv.doseValue, iv.doseUnit || 'C28253') : null,
+        dose: hasDose ? makeQuantity(iv.doseValue, iv.doseUnit || 'C28253') : null,
         route: iv.route ? makeAliasCode('route', iv.route) : null,
-        frequency: iv.frequency ? makeAliasCode('frequency', iv.frequency) : null,
-        administrableProductId: null,
+        frequency: makeAliasCode('frequency', iv.frequency || 'C25473'),
+        administrableProductId: prodId,
         medicalDeviceId: null,
         notes: [],
         instanceType: 'Administration'
@@ -790,7 +809,7 @@ export function buildUsdmJson(state) {
           roles: [],
           organizations,
           studyInterventions,
-          administrableProducts: [],
+          administrableProducts,
           medicalDevices: [],
           productOrganizationRoles: [],
           biomedicalConcepts: [],

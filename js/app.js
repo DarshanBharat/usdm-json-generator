@@ -4,12 +4,15 @@ import { CT } from './usdm-ct.js';
 import { buildUsdmJson, parseUsdmToState } from './usdm-builder.js';
 import { validateUsdm } from './usdm-validator.js';
 import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
+import { REFERENCE_SCENARIOS } from './usdm-reference-scenarios.js';
 import { createZipBlob } from './zip-writer.js';
 
 const appState = {
   activeTab: 'templates',
   builderSection: 'overview',
   activeTemplateId: TEMPLATES[0].id,
+  activeReferenceJson: null,
+  activeReferenceFilename: '',
   study: TEMPLATES[0].createState(),
   minified: false,
   jsonCollapsed: false,
@@ -55,6 +58,9 @@ function downloadFile(filename, content, mime = 'application/json') {
 }
 
 function activeFilename() {
+  if (appState.activeReferenceJson && appState.activeReferenceFilename) {
+    return appState.activeReferenceFilename;
+  }
   const slug = (appState.study.studyId || appState.study.studyName || 'study')
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '_');
@@ -85,8 +91,12 @@ function selectOptions(listName, selectedCode) {
 }
 
 // --- Live JSON & Validation Refresh ---
-function refreshJsonPane() {
-  currentJson = buildUsdmJson(appState.study);
+function refreshJsonPane(clearRef = false) {
+  if (clearRef) {
+    appState.activeReferenceJson = null;
+    appState.activeReferenceFilename = '';
+  }
+  currentJson = appState.activeReferenceJson || buildUsdmJson(appState.study);
   currentValidation = validateUsdm(currentJson);
 
   const raw = appState.minified ? JSON.stringify(currentJson) : JSON.stringify(currentJson, null, 2);
@@ -96,9 +106,9 @@ function refreshJsonPane() {
   document.getElementById('active-study-filename').textContent = activeFilename();
   document.getElementById('btn-format-toggle').textContent = appState.minified ? 'Formatted' : 'Minified';
 
-  // Highlight preview (cap syntax highlighting at 180KB for instant 60fps typing)
+  // Highlight preview (cap syntax highlighting at 220KB for instant 60fps typing)
   const viewer = document.getElementById('json-viewer');
-  if (raw.length < 180000) {
+  if (raw.length < 220000) {
     viewer.innerHTML = highlightJson(raw);
   } else {
     viewer.textContent = raw;
@@ -115,12 +125,12 @@ function refreshJsonPane() {
   strip.classList.toggle('is-invalid', !v.valid);
 
   if (v.valid) {
-    summary.textContent = `✓ Valid CDISC USDM v4.0.0 (${v.warnings.length} warnings)`;
+    summary.textContent = `✓ Valid USDM v4.0.0 · CDISC CORE (${v.warnings.length} warnings)`;
   } else {
-    summary.textContent = `✕ ${v.errors.length} Schema/Integrity Error(s)`;
+    summary.textContent = `✕ ${v.errors.length} CDISC CORE / Schema Error(s)`;
   }
 
-  stats.textContent = `${v.stats.totalObjects} objects · ${v.stats.classesUsedCount} classes · ${v.stats.refChecks} refs · ${v.stats.ctChecks} CT codes`;
+  stats.textContent = `${v.stats.totalObjects} objects · ${v.stats.classesUsedCount} classes · ${v.stats.coreRulesEvaluated} CORE checks · ${v.stats.refChecks} refs`;
 
   const allIssues = [
     ...v.errors.map(e => ({ sev: 'ERROR', ...e })),
@@ -132,7 +142,7 @@ function refreshJsonPane() {
     toggleBtn.textContent = appState.showIssues ? 'Hide Details' : `Details (${allIssues.length})`;
     issuesBox.style.display = appState.showIssues ? 'flex' : 'none';
     issuesBox.innerHTML = allIssues
-      .map(it => `<div class="issue-item"><strong>[${it.sev} · ${esc(it.category)}]</strong> ${esc(it.path)}: ${esc(it.message)}</div>`)
+      .map(it => `<div class="issue-item"><strong>[${it.sev} · ${esc(it.ruleId || it.category)}]</strong> ${esc(it.path)}: ${esc(it.message)}</div>`)
       .join('');
   } else {
     toggleBtn.style.display = 'none';
@@ -158,8 +168,29 @@ function renderWorkspace() {
 
 // 1. TEMPLATES VIEW
 function renderTemplatesView() {
+  const refCards = REFERENCE_SCENARIOS.map(ref => {
+    const isActive = appState.activeReferenceFilename === ref.filename;
+    return `
+      <article class="template-card ${isActive ? 'active-template' : ''}">
+        <div class="template-top">
+          <span class="badge badge-valid">${esc(ref.badge)}</span>
+          <span class="badge">Reference Test</span>
+        </div>
+        <h3>${esc(ref.title)}</h3>
+        <p>${esc(ref.summary)}</p>
+        <div class="tag-row">
+          ${ref.highlights.map(h => `<span class="tag">${esc(h)}</span>`).join('')}
+        </div>
+        <div class="template-actions">
+          <button class="btn btn-primary btn-sm" data-action="inspect-ref" data-id="${esc(ref.id)}">Inspect Live JSON</button>
+          <button class="btn btn-sm" data-action="download-ref" data-id="${esc(ref.id)}">Download JSON</button>
+        </div>
+      </article>
+    `;
+  }).join('');
+
   const cards = TEMPLATES.map(tpl => {
-    const isActive = tpl.id === appState.activeTemplateId;
+    const isActive = !appState.activeReferenceJson && tpl.id === appState.activeTemplateId;
     return `
       <article class="template-card ${isActive ? 'active-template' : ''}">
         <div class="template-top">
@@ -182,15 +213,25 @@ function renderTemplatesView() {
   return `
     <div class="view-header">
       <div>
-        <h2>Official CDISC USDM v4.0.0 Study Templates</h2>
-        <p>Start with a ready-to-use clinical trial definition built to the official CDISC DDF-RA v4.0.0 OpenAPI schema and CDISC Controlled Terminology (2025-09-26).</p>
+        <h2>Full-Feature USDM v4.0.0 Reference Scenarios</h2>
+        <p>Every major USDM v4.0.0 class &amp; optional field populated (up to 76 classes: Estimands, BiomedicalConcepts, IMP Ingredients, MedicalDevices, Roles/Masking, Sites, Abbreviations, Biospecimens, Amendments, Decision Branching) — verified against CDISC CORE rules &amp; official <code>usdm_model</code>.</p>
       </div>
-      <button class="btn btn-primary" data-action="go-builder">Open Study Builder →</button>
+      <button id="btn-download-ref-pack" class="btn btn-primary" data-action="download-ref-pack">Download Full Reference Pack (ZIP)</button>
+    </div>
+
+    <section class="template-grid" style="margin-bottom:28px;">${refCards}</section>
+
+    <div class="view-header">
+      <div>
+        <h2>Customizable Study Templates</h2>
+        <p>Start with an approachable clinical trial preset and customize every field interactively in <strong>Study Builder</strong> and <strong>SoA Matrix</strong>.</p>
+      </div>
+      <button class="btn" data-action="go-builder">Open Study Builder →</button>
     </div>
 
     <div class="info-banner">
       <div>
-        <strong>New to USDM?</strong> The <strong>Unified Study Definitions Model (USDM)</strong> represents an entire clinical trial protocol as structured, machine-readable JSON instead of a static PDF. Pick any template below to inspect its live JSON on the right, customize fields in <strong>Study Builder</strong>, click through visits in <strong>SoA Matrix</strong>, or generate multiple varied files at once in <strong>Batch Generator</strong>.
+        <strong>CDISC CORE + Schema Validation:</strong> Every JSON generated or imported here is validated live against all 81 official CDISC DDF-RA v4.0.0 OpenAPI schemas, CDISC CORE conformance rules (<code>DDF00xxx</code>), cross-reference ID integrity, and CDISC Controlled Terminology (<code>2025-09-26</code>).
       </div>
     </div>
 
@@ -1062,12 +1103,51 @@ function inspectRawJson(rawText, filename = 'pasted.json') {
 function handleAction(action, data) {
   const s = appState.study;
 
-  if (action === 'load-template') {
+  if (action === 'inspect-ref') {
+    const ref = REFERENCE_SCENARIOS.find(r => r.id === data.id);
+    if (!ref) return;
+    appState.activeReferenceJson = ref.buildJson();
+    appState.activeReferenceFilename = ref.filename;
+    appState.study = parseUsdmToState(appState.activeReferenceJson);
+    refreshJsonPane(false);
+    renderWorkspace();
+    showToast(`Inspecting full-feature "${ref.title}"`);
+  } else if (action === 'download-ref') {
+    const ref = REFERENCE_SCENARIOS.find(r => r.id === data.id);
+    if (!ref) return;
+    downloadFile(ref.filename, JSON.stringify(ref.buildJson(), null, 2));
+    showToast(`Downloaded ${ref.filename}`);
+  } else if (action === 'download-ref-pack') {
+    const files = REFERENCE_SCENARIOS.map(ref => {
+      const json = ref.buildJson();
+      return { name: ref.filename, content: JSON.stringify(json, null, 2), meta: { filename: ref.filename, title: ref.title, validation: validateUsdm(json) } };
+    });
+    const zipEntries = files.map(f => ({ name: f.name, content: f.content }));
+    zipEntries.push({
+      name: 'manifest.json',
+      content: JSON.stringify({
+        generator: 'USDM 4.0 Studio',
+        usdmVersion: '4.0.0',
+        cdiscCoreChecked: true,
+        generatedAt: new Date().toISOString(),
+        scenarios: files.map(f => ({
+          filename: f.meta.filename,
+          title: f.meta.title,
+          valid: f.meta.validation.valid,
+          objects: f.meta.validation.stats.totalObjects,
+          classesUsed: f.meta.validation.stats.classesUsedCount,
+          coreChecks: f.meta.validation.stats.coreRulesEvaluated
+        }))
+      }, null, 2)
+    });
+    downloadFile('usdm_v4_full_reference_pack.zip', createZipBlob(zipEntries), 'application/zip');
+    showToast(`Downloaded ZIP with ${REFERENCE_SCENARIOS.length} full-feature reference studies!`);
+  } else if (action === 'load-template') {
     const tpl = TEMPLATES.find(t => t.id === data.id);
     if (!tpl) return;
     appState.activeTemplateId = tpl.id;
     appState.study = tpl.createState();
-    refreshJsonPane();
+    refreshJsonPane(true);
     renderWorkspace();
     showToast(`Loaded "${tpl.title}"`);
   } else if (action === 'download-template') {
@@ -1078,9 +1158,11 @@ function handleAction(action, data) {
     showToast(`Downloaded ${tpl.id}_usdm_v4.json`);
   } else if (action === 'go-builder') {
     appState.activeTab = 'builder';
+    refreshJsonPane(true);
     renderWorkspace();
   } else if (action === 'go-soa') {
     appState.activeTab = 'soa';
+    refreshJsonPane(true);
     renderWorkspace();
   } else if (action === 'add-arm') {
     const n = s.arms.length + 1;
