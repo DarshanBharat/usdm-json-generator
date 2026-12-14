@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>USDM 4.0 Studio — Official CDISC Unified Study Definitions Model JSON Generator</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%230f766e'/%3E%3Ctext x='18' y='23' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='14' fill='white'%3E4.0%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="Generate, customize, batch-export, inspect, and validate official CDISC USDM v4.0.0 clinical trial JSON files with interactive Schedule of Activities (SoA) matrix and CDISC Controlled Terminology." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">4.0</div>
+      <div class="brand-text">
+        <h1>USDM 4.0 Studio</h1>
+        <div class="brand-meta">CDISC DDF-RA v4.0.0 · CT 2025-09-26</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="Studio workflows">
+      <button id="tab-templates" class="nav-tab active" data-tab="templates">Templates</button>
+      <button id="tab-builder" class="nav-tab" data-tab="builder">Study Builder</button>
+      <button id="tab-soa" class="nav-tab" data-tab="soa">SoA Matrix</button>
+      <button id="tab-batch" class="nav-tab" data-tab="batch">Batch Generator</button>
+      <button id="tab-import" class="nav-tab" data-tab="import">Import &amp; Inspector</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button id="btn-toggle-json" class="btn btn-sm" title="Show or hide live JSON panel">Hide JSON</button>
+      <button id="btn-top-download" class="btn btn-primary btn-sm">Download JSON</button>
+    </div>
+  </header>
+
+  <div id="workbench" class="workbench">
+    <main id="workspace" class="workspace" aria-live="polite"></main>
+
+    <aside id="json-pane" class="json-pane" aria-label="Live USDM v4.0.0 JSON and Validator">
+      <div class="json-pane-header">
+        <div class="json-pane-title">
+          <span>Live USDM v4.0.0 Output</span>
+          <span id="json-size-badge" class="badge">0 KB</span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-format-toggle" class="btn btn-sm">Minified</button>
+          <button id="btn-copy-json" class="btn btn-sm">Copy</button>
+        </div>
+      </div>
+
+      <div id="validation-strip" class="validation-strip is-valid">
+        <div class="validation-top">
+          <span id="validation-summary">Valid CDISC USDM v4.0.0</span>
+          <button id="btn-toggle-issues" class="btn btn-sm" style="display:none;">Details</button>
+        </div>
+        <div id="validation-stats" class="validation-stats"></div>
+        <div id="validation-issues" class="validation-issues" style="display:none;"></div>
+      </div>
+
+      <div class="json-toolbar">
+        <span id="active-study-filename" class="brand-meta">study_usdm_v4.json</span>
+        <button id="btn-pane-download" class="btn btn-primary btn-sm">Download .json</button>
+      </div>
+
+      <pre id="json-viewer" class="json-viewer"></pre>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
