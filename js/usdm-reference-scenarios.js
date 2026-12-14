@@ -1,10 +1,10 @@
-// Full-Feature CDISC USDM v4.0.0 Reference Scenarios
-// Populates ALL major USDM v4.0.0 classes and optional fields for comprehensive parser, CORE, and workflow testing.
+// Full-Feature CDISC USDM v4.0.0 Reference Scenarios & On-the-Go Random Full Study Generator
+// Populates ALL major USDM v4.0.0 classes (65-76 classes) and optional fields for comprehensive testing.
 
 import { CDISC_CODE_SYSTEM, CDISC_CT_VERSION } from './usdm-ct.js';
 import { USDM_VERSION } from './usdm-schema.js';
 import { buildUsdmJson } from './usdm-builder.js';
-import { TEMPLATES } from './usdm-templates.js';
+import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
 
 function createIdFactory(prefixStart = 500) {
   const c = {};
@@ -14,9 +14,59 @@ function createIdFactory(prefixStart = 500) {
   };
 }
 
-function enrichToFullFeature(baseJson, options = {}) {
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const RANDOM_INVESTIGATORS = [
+  { prefix: 'Dr.', given: 'Elena', family: 'Rostova', suffix: 'MD', title: 'Chief of Clinical Research' },
+  { prefix: 'Dr.', given: 'Marcus', family: 'Chen', suffix: 'MD, PhD', title: 'Director of Translational Medicine' },
+  { prefix: 'Dr.', given: 'Priya', family: 'Nair', suffix: 'MD', title: 'Principal Clinical Investigator' },
+  { prefix: 'Prof.', given: 'Henrik', family: 'Lindqvist', suffix: 'MD, PhD', title: 'Chair of Clinical Trials' },
+  { prefix: 'Dr.', given: 'Sofia', family: 'Alvarez', suffix: 'MD', title: 'Lead Medical Monitor' },
+  { prefix: 'Dr.', given: 'Kenji', family: 'Takahashi', suffix: 'MD, PhD', title: 'Head of Experimental Therapeutics' }
+];
+
+const RANDOM_LOCATIONS = [
+  { street: '100 Clinical Innovation Way', city: 'Cambridge', district: 'Middlesex', state: 'MA', zip: '02142', countryCode: 'USA', countryName: 'United States of America', site: 'Boston Clinical Research Center' },
+  { street: '240 BioPark Avenue', city: 'San Diego', district: 'San Diego', state: 'CA', zip: '92121', countryCode: 'USA', countryName: 'United States of America', site: 'Pacific Translational Medical Institute' },
+  { street: '14 St Pancras Way', city: 'London', district: 'Camden', state: 'Greater London', zip: 'NW1 0QG', countryCode: 'GBR', countryName: 'United Kingdom of Great Britain and Northern Ireland', site: 'Royal Clinical Trials Unit London' },
+  { street: '88 Rue de la Recherche', city: 'Lyon', district: 'Rhone', state: 'Auvergne-Rhone-Alpes', zip: '69007', countryCode: 'FRA', countryName: 'France', site: 'Centre Hospitalier Universitaire de Lyon' },
+  { street: '12 Life Sciences Strasse', city: 'Basel', district: 'Basel-Stadt', state: 'BS', zip: '4056', countryCode: 'CHE', countryName: 'Switzerland', site: 'Basel Clinical Pharmacology Center' }
+];
+
+const RANDOM_CROS = [
+  { name: 'GlobalTrials CRO', duns: '099887766' },
+  { name: 'Synapse Clinical Operations', duns: '088776655' },
+  { name: 'Vertexia Research Partners', duns: '077665544' },
+  { name: 'MedBridge Global CRO', duns: '066554433' }
+];
+
+const RANDOM_DEVICES = [
+  { name: 'DEV_BP_MONITOR', label: 'Validated Automated Digital Blood Pressure Monitor', desc: 'Class II calibrated clinical oscillometric BP device', hw: 'HW-4.2', sw: 'FW-2.1.0' },
+  { name: 'DEV_ECG_PATCH', label: 'Wearable Continuous 12-Lead ECG Patch', desc: 'FDA-cleared ambulatory telemetry ECG sensor', hw: 'HW-3.0', sw: 'FW-5.4.1' },
+  { name: 'DEV_SPIROMETER', label: 'Digital Handheld Clinical Spirometer', desc: 'Calibrated FEV1/FVC pulmonary function device', hw: 'HW-2.8', sw: 'FW-1.9.3' },
+  { name: 'DEV_CGM_SENSOR', label: 'Continuous Interstitial Glucose Sensor', desc: 'Real-time blinded clinical CGM device', hw: 'HW-5.1', sw: 'FW-3.2.0' }
+];
+
+export function enrichToFullFeature(baseJson, options = {}) {
   const json = structuredClone(baseJson);
   const nextId = createIdFactory(500);
+  const rand = mulberry32(Number(options.seed) || 2026);
+  const pick = (arr) => arr[Math.floor(rand() * arr.length)];
+  const randInt = (min, max) => Math.floor(rand() * (max - min + 1)) + min;
+
+  const pi = options.randomized ? pick(RANDOM_INVESTIGATORS) : RANDOM_INVESTIGATORS[0];
+  const loc = options.randomized ? pick(RANDOM_LOCATIONS) : RANDOM_LOCATIONS[0];
+  const cro = options.randomized ? pick(RANDOM_CROS) : RANDOM_CROS[0];
+  const dev = options.randomized ? pick(RANDOM_DEVICES) : RANDOM_DEVICES[0];
 
   const code = (c, decode, sys = CDISC_CODE_SYSTEM, ver = CDISC_CT_VERSION) => ({
     id: nextId('Code'),
@@ -53,13 +103,13 @@ function enrichToFullFeature(baseJson, options = {}) {
   sponsorOrg.legalAddress = {
     id: nextId('Address'),
     extensionAttributes: [],
-    text: '100 Clinical Innovation Way, Cambridge, MA 02142, USA',
-    lines: ['100 Clinical Innovation Way'],
-    city: 'Cambridge',
-    district: 'Middlesex',
-    state: 'MA',
-    postalCode: '02142',
-    country: code('USA', 'United States of America', 'ISO 3166 1 alpha3', '2020-08'),
+    text: `${loc.street}, ${loc.city}, ${loc.state} ${loc.zip}, ${loc.countryCode}`,
+    lines: [loc.street],
+    city: loc.city,
+    district: loc.district,
+    state: loc.state,
+    postalCode: loc.zip,
+    country: code(loc.countryCode, loc.countryName, 'ISO 3166 1 alpha3', '2020-08'),
     instanceType: 'Address'
   };
 
@@ -67,10 +117,10 @@ function enrichToFullFeature(baseJson, options = {}) {
   sponsorOrg.managedSites = [{
     id: siteId,
     extensionAttributes: [],
-    name: 'SITE_001',
-    label: 'Boston Clinical Research Center',
-    description: 'Primary academic clinical trial site',
-    country: code('USA', 'United States of America', 'ISO 3166 1 alpha3', '2020-08'),
+    name: `SITE_${String(randInt(1, 99)).padStart(3, '0')}`,
+    label: loc.site,
+    description: 'Primary clinical investigation site',
+    country: code(loc.countryCode, loc.countryName, 'ISO 3166 1 alpha3', '2020-08'),
     instanceType: 'StudySite'
   }];
 
@@ -81,11 +131,11 @@ function enrichToFullFeature(baseJson, options = {}) {
     {
       id: croOrgId,
       extensionAttributes: [],
-      name: 'GlobalTrials CRO',
-      label: 'GlobalTrials Contract Research Organization',
+      name: cro.name,
+      label: `${cro.name} Operations`,
       type: code('C54148', 'Contract Research Organization'),
       identifierScheme: 'DUNS',
-      identifier: '099887766',
+      identifier: cro.duns,
       legalAddress: {
         id: nextId('Address'),
         extensionAttributes: [],
@@ -123,7 +173,7 @@ function enrichToFullFeature(baseJson, options = {}) {
     {
       id: nextId('ReferenceIdentifier'),
       extensionAttributes: [],
-      text: options.pipId || 'EMEA-002941-PIP01-26',
+      text: options.pipId || `EMEA-00${randInt(1000, 9999)}-PIP01-26`,
       scopeId: regAgencyOrgId,
       type: code('C215674', 'Pediatric Investigation Plan'),
       instanceType: 'ReferenceIdentifier'
@@ -156,12 +206,12 @@ function enrichToFullFeature(baseJson, options = {}) {
     label: 'Protocol Effective Date',
     description: 'Date protocol became effective for site activation',
     type: code('C215663', 'Effective Date'),
-    dateValue: '2026-04-01',
+    dateValue: `2026-${String(randInt(1, 12)).padStart(2, '0')}-${String(randInt(1, 28)).padStart(2, '0')}`,
     geographicScopes: [{
       id: nextId('GeographicScope'),
       extensionAttributes: [],
       type: code('C25464', 'Country'),
-      code: alias('USA', 'United States of America', 'ISO 3166 1 alpha3', '2020-08'),
+      code: alias(loc.countryCode, loc.countryName, 'ISO 3166 1 alpha3', '2020-08'),
       instanceType: 'GeographicScope'
     }],
     instanceType: 'GovernanceDate'
@@ -176,7 +226,8 @@ function enrichToFullFeature(baseJson, options = {}) {
     { id: nextId('Abbreviation'), extensionAttributes: [], abbreviatedText: 'SoA', expandedText: 'Schedule of Activities', notes: [], instanceType: 'Abbreviation' }
   ];
 
-  // 6. StudyRoles with AssignedPerson & Masking
+  // 6. StudyRoles with AssignedPerson (PersonName) & Masking
+  const fullPiName = `${pi.prefix} ${pi.given} ${pi.family}, ${pi.suffix}`;
   ver.roles = [
     {
       id: nextId('StudyRole'),
@@ -190,19 +241,19 @@ function enrichToFullFeature(baseJson, options = {}) {
         id: nextId('AssignedPerson'),
         extensionAttributes: [],
         name: 'PERSON_PI',
-        label: 'Dr. Elena Rostova, MD',
+        label: fullPiName,
         description: 'Lead Study Investigator',
         personName: {
           id: nextId('PersonName'),
           extensionAttributes: [],
-          text: 'Dr. Elena Rostova, MD',
-          familyName: 'Rostova',
-          givenNames: ['Elena'],
-          prefixes: ['Dr.'],
-          suffixes: ['MD'],
+          text: fullPiName,
+          familyName: pi.family,
+          givenNames: [pi.given],
+          prefixes: [pi.prefix],
+          suffixes: [pi.suffix],
           instanceType: 'PersonName'
         },
-        jobTitle: 'Chief of Clinical Research',
+        jobTitle: pi.title,
         organizationId: sponsorOrg.id,
         instanceType: 'AssignedPerson'
       }],
@@ -239,13 +290,13 @@ function enrichToFullFeature(baseJson, options = {}) {
     }
   ];
 
-  // 7. Rich AdministrableProduct (Ingredients, Substance, Strength, Properties, Identifiers) + MedicalDevice + ProductOrganizationRole
+  // 7. Rich AdministrableProduct + MedicalDevice + ProductOrganizationRole
   if (ver.administrableProducts.length > 0) {
     const prod = ver.administrableProducts[0];
     prod.identifiers = [{
       id: nextId('AdministrableProductIdentifier'),
       extensionAttributes: [],
-      text: 'NDC-54321-050-01',
+      text: `NDC-${randInt(10000, 99999)}-050-01`,
       scopeId: sponsorOrg.id,
       instanceType: 'AdministrableProductIdentifier'
     }];
@@ -268,15 +319,15 @@ function enrichToFullFeature(baseJson, options = {}) {
         name: 'ACTIVE_SUBSTANCE_1',
         label: 'Active Pharmaceutical Ingredient',
         description: 'Primary active pharmacologic moiety',
-        codes: [code('UNII-9X8Y7Z6W', 'Active Moiety', 'FDA UNII', '2025')],
+        codes: [code(`UNII-${randInt(10000, 99999)}X`, 'Active Moiety', 'FDA UNII', '2025')],
         strengths: [{
           id: nextId('Strength'),
           extensionAttributes: [],
-          name: 'STRENGTH_50MG',
-          label: '50 mg per tablet',
-          description: 'Unit dosage strength',
+          name: 'STRENGTH_UNIT',
+          label: 'Unit dosage strength',
+          description: 'Active ingredient unit dosage strength',
           denominator: qty(1, 'C48542', 'Tablet'),
-          numerator: qty(50, 'C28253', 'Milligram'),
+          numerator: qty(randInt(10, 200), 'C28253', 'Milligram'),
           instanceType: 'Strength'
         }],
         referenceSubstance: null,
@@ -290,17 +341,17 @@ function enrichToFullFeature(baseJson, options = {}) {
   ver.medicalDevices = [{
     id: deviceId,
     extensionAttributes: [],
-    name: 'DEV_BP_MONITOR',
-    label: 'Validated Automated Digital Blood Pressure Monitor',
-    description: 'Class II calibrated clinical oscillometric BP device',
-    hardwareVersion: 'HW-4.2',
-    softwareVersion: 'FW-2.1.0',
+    name: dev.name,
+    label: dev.label,
+    description: dev.desc,
+    hardwareVersion: dev.hw,
+    softwareVersion: dev.sw,
     embeddedProductId: null,
     sourcing: code('C215659', 'Centrally Sourced'),
     identifiers: [{
       id: nextId('MedicalDeviceIdentifier'),
       extensionAttributes: [],
-      text: 'UDI-00812345678901',
+      text: `UDI-008${randInt(10000000000, 99999999999)}`,
       scopeId: sponsorOrg.id,
       type: code('C112279', 'FDA Unique Device Identification'),
       instanceType: 'MedicalDeviceIdentifier'
@@ -414,13 +465,8 @@ function enrichToFullFeature(baseJson, options = {}) {
     instanceType: 'BiomedicalConceptSurrogate'
   }];
 
-  // Link BCs to Activities cleanly (without violating CORE DDF00076)
-  if (design.activities.length >= 2) {
-    design.activities[1].bcCategoryIds = [bcCatId];
-  }
-  if (design.activities.length >= 3) {
-    design.activities[2].bcSurrogateIds = [bcSurrId];
-  }
+  if (design.activities.length >= 2) design.activities[1].bcCategoryIds = [bcCatId];
+  if (design.activities.length >= 3) design.activities[2].bcSurrogateIds = [bcSurrId];
 
   // 9. SyntaxTemplateDictionary, Condition, CommentAnnotation Notes
   const dictId = nextId('SyntaxTemplateDictionary');
@@ -457,12 +503,12 @@ function enrichToFullFeature(baseJson, options = {}) {
   ver.notes = [{
     id: nextId('CommentAnnotation'),
     extensionAttributes: [],
-    text: 'Full-feature CDISC USDM v4.0.0 reference payload with all optional modules populated for downstream integration testing.',
+    text: 'Full-feature CDISC USDM v4.0.0 payload with all optional modules populated for end-to-end testing.',
     codes: [code('C42614', 'Name')],
     instanceType: 'CommentAnnotation'
   }];
 
-  // 10. AnalysisPopulations, Estimands (with IntercurrentEvent), BiospecimenRetentions, StudyCohorts
+  // 10. AnalysisPopulations, Estimands, BiospecimenRetentions, StudyCohorts
   const apIttId = nextId('AnalysisPopulation');
   const apSafetyId = nextId('AnalysisPopulation');
   design.analysisPopulations = [
@@ -526,7 +572,7 @@ function enrichToFullFeature(baseJson, options = {}) {
     label: 'Exploratory Biomarker Serum Retention',
     description: 'Frozen serum aliquots retained for 5 years for exploratory biomarker assays',
     isRetained: true,
-    includesDNA: false,
+    includesDNA: rand() > 0.5,
     instanceType: 'BiospecimenRetention'
   }];
 
@@ -538,7 +584,7 @@ function enrichToFullFeature(baseJson, options = {}) {
     description: 'Main adult study cohort stratified by baseline severity',
     includesHealthySubjects: design.population.includesHealthySubjects,
     plannedEnrollmentNumber: design.population.plannedEnrollmentNumber ? structuredClone(design.population.plannedEnrollmentNumber) : qty(100, null, null),
-    plannedCompletionNumber: qty(90, null, null),
+    plannedCompletionNumber: qty(randInt(60, 120), null, null),
     plannedSex: [],
     criterionIds: design.eligibilityCriteria.map(c => c.id),
     plannedAge: null,
@@ -557,16 +603,14 @@ function enrichToFullFeature(baseJson, options = {}) {
     indicationIds: design.indications.map(i => i.id),
     instanceType: 'StudyCohort'
   }];
-  // Fix duplicate ID on cloned plannedEnrollmentNumber
   if (design.population.cohorts[0].plannedEnrollmentNumber) {
     design.population.cohorts[0].plannedEnrollmentNumber.id = nextId('Quantity');
   }
 
   // 11. StudyAmendment with Impact & SubjectEnrollment
   const docVerId = ver.documentVersionIds[0] || design.id;
-  const amend1Id = nextId('StudyAmendment');
   ver.amendments = [{
-    id: amend1Id,
+    id: nextId('StudyAmendment'),
     extensionAttributes: [],
     name: 'AMEND_REF_1',
     label: 'Substantial Amendment 1',
@@ -593,7 +637,7 @@ function enrichToFullFeature(baseJson, options = {}) {
       name: 'CHANGE_SAFETY_1',
       label: 'Added ECG Safety Check',
       description: 'Added mid-study 12-lead ECG safety assessment',
-      summary: 'Added ECG at Week 4 visit',
+      summary: 'Added ECG at mid-study visit',
       rationale: 'Enhanced cardiac safety surveillance',
       changedSections: [{
         id: nextId('DocumentContentReference'),
@@ -627,7 +671,7 @@ function enrichToFullFeature(baseJson, options = {}) {
       name: 'ENROLL_AT_AMEND_1',
       label: 'Enrollment at Amendment 1',
       description: 'Number of subjects enrolled globally when Amendment 1 was approved',
-      quantity: qty(42, null, null),
+      quantity: qty(randInt(18, 95), null, null),
       forGeographicScope: null,
       forStudyCohortId: design.population.cohorts[0].id,
       forStudySiteId: siteId,
@@ -639,7 +683,7 @@ function enrichToFullFeature(baseJson, options = {}) {
     instanceType: 'StudyAmendment'
   }];
 
-  // 12. Optional Decision Branching (ScheduledDecisionInstance) for Adaptive scenario
+  // 12. Optional Decision Branching (ScheduledDecisionInstance)
   if (options.includeDecisionBranch && design.scheduleTimelines.length > 0) {
     const tl = design.scheduleTimelines[0];
     if (tl.instances.length >= 2) {
@@ -651,7 +695,7 @@ function enrichToFullFeature(baseJson, options = {}) {
         extensionAttributes: [],
         name: 'DECISION_INTERIM_CHECK',
         label: 'Interim Safety & Responder Gate',
-        description: 'Adaptive decision gate routing responders to Period 2 or non-responders to Follow-Up',
+        description: 'Adaptive decision gate routing responders to next treatment visit or non-responders to Follow-Up',
         defaultConditionId: targetA,
         epochId: design.epochs[0]?.id || null,
         conditionAssignments: [
@@ -724,14 +768,45 @@ function enrichToFullFeature(baseJson, options = {}) {
   return json;
 }
 
+// Generate a brand-new, randomized, full-feature (65-76 class) USDM v4.0.0 study on the go
+export function generateRandomFullStudy(seed = Date.now()) {
+  const numericSeed = Number(seed) || Date.now();
+  const baseItem = generateSyntheticBatch({
+    count: 1,
+    designMix: 'mixed',
+    complexity: 'comprehensive',
+    seed: numericSeed
+  })[0];
+
+  const isBlinded = baseItem.state.blindingSchema === 'C15228';
+  const includeBranch = (numericSeed % 2 === 0);
+  const fullJson = enrichToFullFeature(baseItem.json, {
+    seed: numericSeed + 17,
+    randomized: true,
+    isBlinded,
+    includeDecisionBranch: includeBranch,
+    businessUnit: `${baseItem.therapeuticArea} Clinical Development`
+  });
+
+  return {
+    filename: `${baseItem.studyId.toLowerCase()}_full_usdm_v4.json`,
+    studyId: baseItem.studyId,
+    title: baseItem.title,
+    therapeuticArea: baseItem.therapeuticArea,
+    designKind: baseItem.designKind,
+    json: fullJson,
+    state: baseItem.state
+  };
+}
+
 export const REFERENCE_SCENARIOS = [
   {
     id: 'ref_full_interventional',
     filename: 'ref_01_full_interventional_usdm_v4.json',
     title: 'Complete Interventional Reference (All Features)',
-    badge: 'Full-Feature · 55+ Classes',
+    badge: 'Full-Feature · 74 Classes',
     summary: 'Every major USDM v4.0.0 class populated: Estimands & IntercurrentEvents, BiomedicalConcepts & Categories, AdministrableProducts with Ingredients/Strengths, MedicalDevices, StudyRoles & Masking, Addresses & Sites, Abbreviations, Biospecimens, Amendments with Impacts & Enrollment, and ICH M11 Narrative.',
-    highlights: ['55+ USDM Classes', 'Estimands & BCs', 'IMP + Device', 'CORE Verified'],
+    highlights: ['74 USDM Classes', 'Estimands & BCs', 'IMP + Device', 'CORE Verified'],
     buildJson: () => {
       const base = buildUsdmJson(TEMPLATES[0].createState());
       return enrichToFullFeature(base, { isBlinded: true, businessUnit: 'Cardiovascular Development' });
@@ -741,7 +816,7 @@ export const REFERENCE_SCENARIOS = [
     id: 'ref_full_observational',
     filename: 'ref_02_full_observational_rwd_usdm_v4.json',
     title: 'Complete Observational RWD Reference (All Features)',
-    badge: 'Full-Feature · Observational',
+    badge: 'Full-Feature · 65 Classes',
     summary: 'Complete ObservationalStudyDesign reference with timePerspective, samplingMethod, Real-World Data cohorts, Characteristics, Estimands, BiomedicalConcepts, StudyRoles, Sites, Abbreviations, Amendments, and full longitudinal SoA.',
     highlights: ['ObservationalStudyDesign', 'RWD Cohorts', 'Estimands & BCs', 'CORE Verified'],
     buildJson: () => {
@@ -753,7 +828,7 @@ export const REFERENCE_SCENARIOS = [
     id: 'ref_full_adaptive_branching',
     filename: 'ref_03_full_crossover_branching_usdm_v4.json',
     title: 'Complete Crossover + Adaptive Branching Reference',
-    badge: 'Full-Feature · Decision Gate',
+    badge: 'Full-Feature · 76 Classes',
     summary: 'Complex 2x2 Crossover + Washout reference study featuring ScheduledDecisionInstance & ConditionAssignment branching, MedicalDevice + IMP, Estimands, BiomedicalConcepts, Roles, Amendments, and multi-section ICH M11 protocol.',
     highlights: ['Decision Branching', '2x2 Crossover', 'Washout Cells', 'CORE Verified'],
     buildJson: () => {

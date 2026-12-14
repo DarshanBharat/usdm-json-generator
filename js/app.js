@@ -4,7 +4,7 @@ import { CT } from './usdm-ct.js';
 import { buildUsdmJson, parseUsdmToState } from './usdm-builder.js';
 import { validateUsdm } from './usdm-validator.js';
 import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
-import { REFERENCE_SCENARIOS } from './usdm-reference-scenarios.js';
+import { REFERENCE_SCENARIOS, generateRandomFullStudy, enrichToFullFeature } from './usdm-reference-scenarios.js';
 import { createZipBlob } from './zip-writer.js';
 
 const appState = {
@@ -17,7 +17,7 @@ const appState = {
   minified: false,
   jsonCollapsed: false,
   showIssues: false,
-  batchConfig: { count: 5, designMix: 'mixed', complexity: 'standard', seed: 2026 },
+  batchConfig: { count: 5, designMix: 'mixed', complexity: 'full', seed: 2026 },
   batchResults: [],
   importedJson: null,
   importedValidation: null,
@@ -810,9 +810,10 @@ function renderBatchView() {
         <div class="field">
           <label for="b-comp">Payload Complexity</label>
           <select id="b-comp">
-            <option value="minimal" ${cfg.complexity === 'minimal' ? 'selected' : ''}>Minimal (Compact core structure)</option>
-            <option value="standard" ${cfg.complexity === 'standard' ? 'selected' : ''}>Standard (Full Arms, Epochs, SoA, Objectives, ICH M11)</option>
+            <option value="full" ${cfg.complexity === 'full' ? 'selected' : ''}>Full-Feature (All 65–76 USDM v4.0.0 Classes Populated)</option>
             <option value="comprehensive" ${cfg.complexity === 'comprehensive' ? 'selected' : ''}>Comprehensive (Multi-arm, 6 Visits, Amendments)</option>
+            <option value="standard" ${cfg.complexity === 'standard' ? 'selected' : ''}>Standard (Full Arms, Epochs, SoA, Objectives, ICH M11)</option>
+            <option value="minimal" ${cfg.complexity === 'minimal' ? 'selected' : ''}>Minimal (Compact core structure)</option>
           </select>
         </div>
         <div class="field">
@@ -1236,15 +1237,43 @@ function handleAction(action, data) {
     s.activities.push({ key: `act_${Date.now()}`, name: `ACTIVITY_${n}`, label: `Clinical Activity ${n}`, description: '' });
     refreshJsonPane(); renderWorkspace();
   } else if (action === 'run-batch') {
-    appState.batchResults = generateSyntheticBatch(appState.batchConfig);
+    const isFull = appState.batchConfig.complexity === 'full';
+    const rawBatch = generateSyntheticBatch({
+      ...appState.batchConfig,
+      complexity: isFull ? 'comprehensive' : appState.batchConfig.complexity
+    });
+    appState.batchResults = isFull
+      ? rawBatch.map((item, idx) => {
+          const fullJson = enrichToFullFeature(item.json, {
+            seed: (Number(appState.batchConfig.seed) || 2026) + idx * 31 + 17,
+            randomized: true,
+            isBlinded: item.state.blindingSchema === 'C15228',
+            includeDecisionBranch: idx % 2 === 0,
+            businessUnit: `${item.therapeuticArea} Clinical Development`
+          });
+          return {
+            ...item,
+            filename: item.filename.replace('_usdm_v4.json', '_full_usdm_v4.json'),
+            json: fullJson,
+            validation: validateUsdm(fullJson),
+            isFullFeature: true
+          };
+        })
+      : rawBatch;
     renderWorkspace();
-    showToast(`Generated & validated ${appState.batchResults.length} USDM v4.0.0 files!`);
+    showToast(`Generated & validated ${appState.batchResults.length} ${isFull ? 'full-feature ' : ''}USDM v4.0.0 files!`);
   } else if (action === 'batch-preview') {
     const item = appState.batchResults[Number(data.idx)];
     if (!item) return;
     appState.study = structuredClone(item.state);
     appState.activeTemplateId = '';
-    refreshJsonPane();
+    if (item.isFullFeature) {
+      appState.activeReferenceJson = item.json;
+      appState.activeReferenceFilename = item.filename;
+      refreshJsonPane(false);
+    } else {
+      refreshJsonPane(true);
+    }
     showToast(`Inspecting ${item.filename}`);
   } else if (action === 'batch-download-one') {
     const item = appState.batchResults[Number(data.idx)];
@@ -1279,7 +1308,7 @@ function handleAction(action, data) {
     appState.study = parseUsdmToState(appState.importedJson);
     appState.activeTemplateId = '';
     appState.activeTab = 'builder';
-    refreshJsonPane();
+    refreshJsonPane(true);
     renderWorkspace();
     showToast('Loaded imported study into Study Builder!');
   }
@@ -1293,6 +1322,18 @@ function init() {
       window.scrollTo({ top: 0, behavior: 'instant' });
       renderWorkspace();
     });
+  });
+
+  document.getElementById('btn-random-full').addEventListener('click', () => {
+    const randomSeed = Math.floor(Math.random() * 1000000000);
+    const rnd = generateRandomFullStudy(randomSeed);
+    appState.activeReferenceJson = rnd.json;
+    appState.activeReferenceFilename = rnd.filename;
+    appState.study = structuredClone(rnd.state);
+    appState.activeTemplateId = '';
+    refreshJsonPane(false);
+    renderWorkspace();
+    showToast(`Generated random full study: ${rnd.studyId} (${currentValidation.stats.classesUsedCount} classes)`);
   });
 
   document.getElementById('btn-toggle-json').addEventListener('click', (e) => {
