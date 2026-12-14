@@ -3,7 +3,7 @@
 import { CT } from './usdm-ct.js';
 import { buildUsdmJson, parseUsdmToState } from './usdm-builder.js';
 import { validateUsdm } from './usdm-validator.js';
-import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
+import { TEMPLATES } from './usdm-templates.js';
 import { REFERENCE_SCENARIOS, generateRandomFullStudy, enrichToFullFeature } from './usdm-reference-scenarios.js';
 import { BACKEND_FILES } from './backend-bundle.js?v=202612140945';
 import { runPyScriptValidation } from './pyscript-runner.js?v=202612141046';
@@ -12,6 +12,24 @@ import { createZipBlob } from './zip-writer.js';
 const appState = {
   activeTab: 'templates',
   exploreSegment: 'reference', // 'reference' | 'templates'
+  exploreFilters: {
+    designType: 'all', // 'all' | 'interventional' | 'observational'
+    phaseModel: 'all', // 'all' | 'phase1' | 'phase2' | 'phase3' | 'rwd'
+    depth: 'full',     // 'minimal' | 'standard' | 'full'
+    modules: {
+      blinding: true,
+      decisionBranch: true,
+      estimands: true,
+      biomedicalConcepts: true,
+      devicesBiospecimens: true,
+      amendmentsNarrative: true
+    }
+  },
+  soaSelectedTimelineId: null,
+  soaSelectedVisitId: null,
+  soaSelectedActId: null,
+  soaDetailTab: 'instance', // 'instance' | 'timing' | 'encounter' | 'activity'
+  soaEditMode: false,
   validateSegment: 'pyscript', // 'pyscript' | 'browser' | 'python'
   builderSection: 'overview',
   activeTemplateId: TEMPLATES[0].id,
@@ -21,8 +39,6 @@ const appState = {
   minified: false,
   drawerOpen: false,
   showIssues: false,
-  batchConfig: { count: 5, designMix: 'mixed', complexity: 'full', seed: 2026 },
-  batchResults: [],
   importedJson: null,
   importedValidation: null,
   importedFilename: '',
@@ -184,51 +200,172 @@ function renderWorkspace() {
   if (appState.activeTab === 'templates') ws.innerHTML = renderExploreView();
   else if (appState.activeTab === 'builder') ws.innerHTML = renderBuilderView();
   else if (appState.activeTab === 'soa') ws.innerHTML = renderSoaView();
-  else if (appState.activeTab === 'batch') ws.innerHTML = renderBatchView();
   else if (appState.activeTab === 'import') ws.innerHTML = renderValidateView();
 
   bindWorkspaceEvents();
 }
 
-// 1. EXPLORE VIEW (Clean Segmented Reference Scenarios & Starter Templates)
+// 1. EXPLORE VIEW (Clean Segmented Reference Scenarios & Starter Templates + Filters)
+function getExploreItemMeta(item) {
+  const id = item.id || '';
+  if (id === 'ref_full_observational' || id === 'observational_cohort') {
+    return { designType: 'observational', phaseModel: 'rwd' };
+  }
+  if (id === 'ref_full_adaptive_branching' || id === 'phase2_oncology') {
+    return { designType: 'interventional', phaseModel: 'phase2' };
+  }
+  if (id === 'phase1_crossover' || id === 'dose_escalation' || id === 'minimal_valid') {
+    return { designType: 'interventional', phaseModel: 'phase1' };
+  }
+  return { designType: 'interventional', phaseModel: 'phase3' };
+}
+
+function applyExploreFiltersToJson(baseJson, stateFallback = null) {
+  const f = appState.exploreFilters;
+  const mods = f.modules;
+  let json;
+
+  if (f.depth === 'minimal' || f.depth === 'standard') {
+    const st = stateFallback || parseUsdmToState(baseJson);
+    json = buildUsdmJson(st);
+  } else {
+    json = structuredClone(baseJson);
+  }
+
+  const ver = json?.study?.versions?.[0];
+  const design = ver?.studyDesigns?.[0];
+  if (!ver || !design) return json;
+
+  if (f.depth === 'minimal') {
+    if (Array.isArray(design.estimands)) design.estimands = [];
+    if (Array.isArray(design.biospecimenRetentions)) design.biospecimenRetentions = [];
+    if (Array.isArray(design.analysisPopulations)) design.analysisPopulations = [];
+    if (Array.isArray(ver.biomedicalConcepts)) ver.biomedicalConcepts = [];
+    if (Array.isArray(ver.bcCategories)) ver.bcCategories = [];
+    if (Array.isArray(ver.bcSurrogates)) ver.bcSurrogates = [];
+    if (Array.isArray(ver.medicalDevices)) ver.medicalDevices = [];
+    if (Array.isArray(ver.amendments)) ver.amendments = [];
+    if (Array.isArray(ver.narrativeContentItems)) ver.narrativeContentItems = [];
+    if (Array.isArray(ver.abbreviations)) ver.abbreviations = [];
+    if (Array.isArray(ver.roles)) ver.roles = [];
+    if (Array.isArray(ver.conditions)) ver.conditions = [];
+    (design.activities || []).forEach(a => {
+      if (Array.isArray(a.biomedicalConceptIds)) a.biomedicalConceptIds = [];
+      if (Array.isArray(a.bcCategoryIds)) a.bcCategoryIds = [];
+      if (Array.isArray(a.bcSurrogateIds)) a.bcSurrogateIds = [];
+    });
+    (design.scheduleTimelines || []).forEach(tl => {
+      if (Array.isArray(tl.instances)) {
+        tl.instances = tl.instances.filter(inst => inst.instanceType !== 'ScheduledDecisionInstance');
+      }
+    });
+    return json;
+  }
+
+  if (!mods.blinding) {
+    if (design.blindingSchema) delete design.blindingSchema;
+    (ver.roles || []).forEach(r => { if (r.masking) r.masking = null; });
+  }
+  if (!mods.decisionBranch) {
+    if (Array.isArray(ver.conditions)) ver.conditions = [];
+    (design.scheduleTimelines || []).forEach(tl => {
+      if (Array.isArray(tl.instances)) {
+        tl.instances = tl.instances.filter(inst => inst.instanceType !== 'ScheduledDecisionInstance');
+        tl.instances.forEach(inst => {
+          if (inst.defaultConditionId) delete inst.defaultConditionId;
+          if (Array.isArray(inst.conditionAssignments)) inst.conditionAssignments = [];
+        });
+      }
+    });
+  }
+  if (!mods.estimands) {
+    if (Array.isArray(design.estimands)) design.estimands = [];
+  }
+  if (!mods.biomedicalConcepts) {
+    if (Array.isArray(ver.biomedicalConcepts)) ver.biomedicalConcepts = [];
+    if (Array.isArray(ver.bcCategories)) ver.bcCategories = [];
+    if (Array.isArray(ver.bcSurrogates)) ver.bcSurrogates = [];
+    (design.activities || []).forEach(a => {
+      if (Array.isArray(a.biomedicalConceptIds)) a.biomedicalConceptIds = [];
+      if (Array.isArray(a.bcCategoryIds)) a.bcCategoryIds = [];
+      if (Array.isArray(a.bcSurrogateIds)) a.bcSurrogateIds = [];
+    });
+  }
+  if (!mods.devicesBiospecimens) {
+    if (Array.isArray(ver.medicalDevices)) ver.medicalDevices = [];
+    if (Array.isArray(design.biospecimenRetentions)) design.biospecimenRetentions = [];
+  }
+  if (!mods.amendmentsNarrative) {
+    if (Array.isArray(ver.amendments)) ver.amendments = [];
+    if (Array.isArray(ver.narrativeContentItems)) ver.narrativeContentItems = [];
+  }
+
+  return json;
+}
+
 function renderExploreView() {
   const isRef = appState.exploreSegment === 'reference';
+  const f = appState.exploreFilters;
+  const mods = f.modules;
+
+  const matchesCardFilter = (item) => {
+    const meta = getExploreItemMeta(item);
+    if (f.designType !== 'all' && meta.designType !== f.designType) return false;
+    if (f.phaseModel !== 'all' && meta.phaseModel !== f.phaseModel) return false;
+    return true;
+  };
+
+  const filteredRefs = REFERENCE_SCENARIOS.filter(matchesCardFilter);
+  const filteredTpls = TEMPLATES.filter(matchesCardFilter);
 
   const cardsHtml = isRef
-    ? REFERENCE_SCENARIOS.map(ref => {
-        const isActive = appState.activeReferenceFilename === ref.filename;
-        return `
-          <article class="template-card ${isActive ? 'active-template' : ''}">
-            <div class="template-kicker">${esc(ref.badge)}</div>
-            <h3>${esc(ref.title)}</h3>
-            <p>${esc(ref.summary)}</p>
-            <div class="template-actions">
-              <button class="btn btn-primary btn-sm" data-action="inspect-ref" data-id="${esc(ref.id)}">Inspect JSON</button>
-              <button class="btn btn-sm" data-action="download-ref" data-id="${esc(ref.id)}">Download</button>
-            </div>
-          </article>
-        `;
-      }).join('')
-    : TEMPLATES.map(tpl => {
-        const isActive = !appState.activeReferenceJson && tpl.id === appState.activeTemplateId;
-        return `
-          <article class="template-card ${isActive ? 'active-template' : ''}">
-            <div class="template-kicker">${esc(tpl.badge)} · ${esc(tpl.category)}</div>
-            <h3>${esc(tpl.title)}</h3>
-            <p>${esc(tpl.summary)}</p>
-            <div class="template-actions">
-              <button class="btn btn-primary btn-sm" data-action="load-template" data-id="${esc(tpl.id)}">Open in Builder</button>
-              <button class="btn btn-sm" data-action="download-template" data-id="${esc(tpl.id)}">Download</button>
-            </div>
-          </article>
-        `;
-      }).join('');
+    ? (filteredRefs.length
+        ? filteredRefs.map(ref => {
+            const isActive = appState.activeReferenceFilename === ref.filename;
+            return `
+              <article class="template-card ${isActive ? 'active-template' : ''}">
+                <div class="template-kicker">${esc(ref.badge)}</div>
+                <h3>${esc(ref.title)}</h3>
+                <p>${esc(ref.summary)}</p>
+                <div class="template-actions">
+                  <button class="btn btn-primary btn-sm" data-action="inspect-ref" data-id="${esc(ref.id)}">Inspect JSON</button>
+                  <button class="btn btn-sm" data-action="download-ref" data-id="${esc(ref.id)}">Download</button>
+                </div>
+              </article>
+            `;
+          }).join('')
+        : `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--ink-muted);">No reference scenarios match the current Design Type / Phase filters.</div>`)
+    : (filteredTpls.length
+        ? filteredTpls.map(tpl => {
+            const isActive = !appState.activeReferenceJson && tpl.id === appState.activeTemplateId;
+            return `
+              <article class="template-card ${isActive ? 'active-template' : ''}">
+                <div class="template-kicker">${esc(tpl.badge)} · ${esc(tpl.category)}</div>
+                <h3>${esc(tpl.title)}</h3>
+                <p>${esc(tpl.summary)}</p>
+                <div class="template-actions">
+                  <button class="btn btn-primary btn-sm" data-action="load-template" data-id="${esc(tpl.id)}">Open in Builder</button>
+                  <button class="btn btn-sm" data-action="download-template" data-id="${esc(tpl.id)}">Download</button>
+                </div>
+              </article>
+            `;
+          }).join('')
+        : `<div class="card" style="grid-column:1/-1;text-align:center;color:var(--ink-muted);">No starter templates match the current Design Type / Phase filters.</div>`);
+
+  const moduleList = [
+    { key: 'blinding', label: 'Blinding & Masking' },
+    { key: 'decisionBranch', label: 'Decision Branching' },
+    { key: 'estimands', label: 'Estimands & ICEs' },
+    { key: 'biomedicalConcepts', label: 'Biomedical Concepts' },
+    { key: 'devicesBiospecimens', label: 'Devices & Biospecimens' },
+    { key: 'amendmentsNarrative', label: 'Amendments & M11 Narrative' }
+  ];
 
   return `
     <div class="view-header">
       <div>
         <h2>USDM v4.0.0 Study Library</h2>
-        <p>Start from a full-feature reference study (up to 76 USDM classes populated) or customize a starter template in the Builder.</p>
+        <p>Filter studies by design and phase, and customize the USDM depth and modules included in the generated JSON.</p>
       </div>
       ${isRef
         ? `<button id="btn-download-ref-pack" class="btn btn-primary" data-action="download-ref-pack">Download Reference Pack (ZIP)</button>`
@@ -236,8 +373,52 @@ function renderExploreView() {
     </div>
 
     <div class="segmented" role="tablist">
-      <button class="seg-btn ${isRef ? 'active' : ''}" data-explore-seg="reference">Full-Feature Reference (${REFERENCE_SCENARIOS.length})</button>
-      <button class="seg-btn ${!isRef ? 'active' : ''}" data-explore-seg="templates">Starter Templates (${TEMPLATES.length})</button>
+      <button class="seg-btn ${isRef ? 'active' : ''}" data-explore-seg="reference">Full-Feature Reference (${filteredRefs.length}/${REFERENCE_SCENARIOS.length})</button>
+      <button class="seg-btn ${!isRef ? 'active' : ''}" data-explore-seg="templates">Starter Templates (${filteredTpls.length}/${TEMPLATES.length})</button>
+    </div>
+
+    <div class="explore-filter-bar card">
+      <div class="explore-filter-row">
+        <div class="field">
+          <label for="ef-design">Design Type</label>
+          <select id="ef-design">
+            <option value="all" ${f.designType === 'all' ? 'selected' : ''}>All Designs</option>
+            <option value="interventional" ${f.designType === 'interventional' ? 'selected' : ''}>Interventional</option>
+            <option value="observational" ${f.designType === 'observational' ? 'selected' : ''}>Observational</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ef-phase">Study Phase / Model</label>
+          <select id="ef-phase">
+            <option value="all" ${f.phaseModel === 'all' ? 'selected' : ''}>All Phases &amp; Models</option>
+            <option value="phase1" ${f.phaseModel === 'phase1' ? 'selected' : ''}>Phase I / Dose Escalation</option>
+            <option value="phase2" ${f.phaseModel === 'phase2' ? 'selected' : ''}>Phase II / Adaptive</option>
+            <option value="phase3" ${f.phaseModel === 'phase3' ? 'selected' : ''}>Phase III Parallel</option>
+            <option value="rwd" ${f.phaseModel === 'rwd' ? 'selected' : ''}>Observational / RWD Cohort</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ef-depth">JSON Feature Depth</label>
+          <select id="ef-depth">
+            <option value="full" ${f.depth === 'full' ? 'selected' : ''}>Full-Feature (65–76 classes)</option>
+            <option value="standard" ${f.depth === 'standard' ? 'selected' : ''}>Standard Protocol</option>
+            <option value="minimal" ${f.depth === 'minimal' ? 'selected' : ''}>Minimal Schema-Valid</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="explore-modules-row ${f.depth === 'minimal' ? 'disabled' : ''}">
+        <span class="explore-modules-label">Optional USDM Modules:</span>
+        <div class="explore-modules-list">
+          ${moduleList.map(m => `
+            <label class="explore-mod-chip">
+              <input type="checkbox" data-explore-mod="${m.key}" ${mods[m.key] ? 'checked' : ''} ${f.depth === 'minimal' ? 'disabled' : ''} />
+              <span>${m.label}</span>
+            </label>
+          `).join('')}
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="reset-explore-filters">Reset</button>
+      </div>
     </div>
 
     <section class="template-grid">${cardsHtml}</section>
@@ -676,61 +857,340 @@ function renderBuilderInterventions() {
   `;
 }
 
-// 3. SCHEDULE OF ACTIVITIES (SoA) MATRIX VIEW
+// 3. SCHEDULE OF ACTIVITIES (SoA) MATRIX VIEW (Concordare Inspector Style)
+function parseIsoDurationDays(iso) {
+  if (!iso || typeof iso !== 'string') return 0;
+  const m = iso.match(/P(?:(\d+)W)?(?:(\d+)D)?/i);
+  if (!m) return 0;
+  return (Number(m[1] || 0) * 7) + Number(m[2] || 0);
+}
+
+function highlightUsdmJsonLines(obj, focusKeys = [], focusValues = []) {
+  if (!obj) return '';
+  const raw = JSON.stringify(obj, null, 2);
+  const lines = raw.split('\n');
+  return lines.map(line => {
+    const isFocused = focusKeys.some(k => line.includes(`"${k}":`)) ||
+      focusValues.some(v => v && line.includes(`"${v}"`));
+    const colored = esc(line).replace(
+      /(&quot;(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\&]|&(?!quot;))*&quot;(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g,
+      (match) => {
+        if (match.startsWith('&quot;')) {
+          return match.endsWith(':')
+            ? `<span class="csoa-jk">${match}</span>`
+            : `<span class="csoa-js">${match}</span>`;
+        }
+        if (match === 'true' || match === 'false' || match === 'null') return `<span class="csoa-jb">${match}</span>`;
+        return `<span class="csoa-jn">${match}</span>`;
+      }
+    );
+    return `<span class="csoa-jline ${isFocused ? 'is-hl' : ''}">${colored}</span>`;
+  }).join('\n');
+}
+
 function renderSoaView() {
   const s = appState.study;
-  const epochByKey = new Map(s.epochs.map(e => [e.key, e.label]));
+  const json = currentJson || buildUsdmJson(s);
+  const ver = json?.study?.versions?.[0];
+  const design = ver?.studyDesigns?.[0];
+  const timelines = design?.scheduleTimelines || [];
+  const activeTl = timelines.find(t => t.id === appState.soaSelectedTimelineId)
+    || timelines.find(t => t.mainTimeline)
+    || timelines[0];
+
+  const epochs = design?.epochs || [];
+  const encounters = design?.encounters || [];
+  const activities = design?.activities || [];
+  const timings = activeTl?.timings || [];
+
+  const epochById = new Map(epochs.map(e => [e.id, e]));
+  const encounterById = new Map(encounters.map(e => [e.id, e]));
+  const timingById = new Map(timings.map(t => [t.id, t]));
+  const activityById = new Map(activities.map(a => [a.id, a]));
+
+  const instances = (activeTl?.instances || []).filter(i => i.instanceType === 'ScheduledActivityInstance');
+
+  const visits = instances.map((inst, idx) => {
+    const enc = encounterById.get(inst.encounterId) || null;
+    const ep = epochById.get(inst.epochId) || (enc ? epochById.get(enc.epochId) : null) || null;
+    const timing = (enc && timingById.get(enc.scheduledAtId))
+      || timings.find(t => t.relativeFromScheduledInstanceId === inst.id)
+      || null;
+
+    let dayNum = null;
+    let isAnchor = false;
+    if (timing) {
+      const tCode = timing.type?.code;
+      const d = parseIsoDurationDays(timing.value);
+      if (tCode === 'C201358') {
+        isAnchor = true;
+        dayNum = 1;
+      } else if (tCode === 'C201357') {
+        dayNum = -d;
+      } else if (tCode === 'C201356') {
+        dayNum = d + 1;
+      }
+      if (timing.valueLabel) {
+        const lm = String(timing.valueLabel).match(/Day\s*(-?\d+)/i);
+        if (lm) dayNum = Number(lm[1]);
+      }
+    }
+    if (dayNum === null && s.encounters[idx]) {
+      dayNum = Number(s.encounters[idx].day ?? idx * 14);
+      if (dayNum === 0) isAnchor = true;
+    }
+    if (dayNum === null) dayNum = idx * 14;
+
+    const winLower = timing?.windowLower ? parseIsoDurationDays(timing.windowLower) : 0;
+    const winUpper = timing?.windowUpper ? parseIsoDurationDays(timing.windowUpper) : 0;
+    const hasWindow = winLower > 0 || winUpper > 0;
+    const windowText = hasWindow ? `-${winLower}..+${winUpper} days` : '–';
+
+    const stateEnc = s.encounters[idx] || s.encounters.find(e => e.label === enc?.label || e.name === enc?.name) || null;
+
+    return {
+      idx,
+      inst,
+      enc,
+      ep,
+      timing,
+      stateEnc,
+      id: inst.id,
+      name: enc?.label || enc?.name || inst.label || inst.name || `Visit ${idx + 1}`,
+      epochLabel: (ep?.label || ep?.name || 'Study').toUpperCase(),
+      epochId: ep?.id || 'none',
+      dayNum,
+      dayText: `Day ${dayNum}`,
+      isAnchor,
+      winLower,
+      winUpper,
+      hasWindow,
+      windowText,
+      actIds: new Set(inst.activityIds || [])
+    };
+  });
+
+  const anyWindow = visits.some(v => v.hasWindow);
+
+  // Group contiguous visits by StudyEpoch
+  const epochGroups = [];
+  visits.forEach(v => {
+    const last = epochGroups[epochGroups.length - 1];
+    if (last && last.epochId === v.epochId && last.epochLabel === v.epochLabel) {
+      last.colspan += 1;
+    } else {
+      epochGroups.push({ epochId: v.epochId, epochLabel: v.epochLabel, colspan: 1 });
+    }
+  });
+
+  // Proportional timeline strip geometry
+  let timelineStripHtml = '';
+  if (visits.length >= 2) {
+    const minExtent = Math.min(...visits.map(v => v.dayNum - v.winLower));
+    const maxExtent = Math.max(...visits.map(v => v.dayNum + v.winUpper));
+    const span = Math.max(1, maxExtent - minExtent);
+    const toPct = (d) => 6 + ((d - minExtent) / span) * 88;
+
+    const nodesHtml = visits.map(v => {
+      const leftPct = toPct(v.dayNum);
+      const isSelected = appState.soaSelectedVisitId === v.id;
+      let winHtml = '';
+      if (v.hasWindow) {
+        const wStart = toPct(v.dayNum - v.winLower);
+        const wEnd = toPct(v.dayNum + v.winUpper);
+        const wWidth = Math.max(1.2, wEnd - wStart);
+        winHtml = `<span class="csoa-strip-win ${isSelected ? 'is-selected' : ''}" style="left:${wStart.toFixed(2)}%;width:${wWidth.toFixed(2)}%;"></span>`;
+      }
+      return `
+        ${winHtml}
+        <button type="button" class="csoa-strip-node ${isSelected ? 'is-selected' : ''} ${v.isAnchor ? 'is-anchor' : ''}" style="left:${leftPct.toFixed(2)}%;" data-soa-visit="${esc(v.id)}" title="${esc(v.name)} (${esc(v.dayText)})">
+          <span class="csoa-strip-dot"></span>
+          <span class="csoa-strip-name">${esc(v.name)}</span>
+          <span class="csoa-strip-day">${esc(v.dayText)}</span>
+        </button>
+      `;
+    }).join('');
+
+    timelineStripHtml = `
+      <div class="csoa-strip" aria-label="Proportional study timeline">
+        <div class="csoa-strip-inner">
+          <div class="csoa-strip-axis"></div>
+          ${nodesHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  // Selection resolution for Interactive Detail Panel
+  const selVisit = visits.find(v => v.id === appState.soaSelectedVisitId) || null;
+  const selAct = (selVisit && appState.soaSelectedActId)
+    ? (activities.find(a => a.id === appState.soaSelectedActId) || null)
+    : null;
+
+  let detailHtml = `
+    <p class="csoa-detail-idle">Select a mark or a visit name to see the USDM objects behind it.</p>
+  `;
+
+  if (selVisit) {
+    const isMark = Boolean(selAct);
+    const activeTab = (!isMark && appState.soaDetailTab === 'activity') ? 'instance' : appState.soaDetailTab;
+
+    const tabs = [
+      { id: 'instance', label: 'Scheduled instance', obj: selVisit.inst },
+      { id: 'timing', label: 'Timing', obj: selVisit.timing },
+      { id: 'encounter', label: 'Encounter', obj: selVisit.enc }
+    ];
+    if (isMark) {
+      tabs.push({ id: 'activity', label: 'Activity', obj: selAct });
+    }
+    const currentTabObj = tabs.find(t => t.id === activeTab)?.obj || selVisit.inst;
+
+    const focusKeys = ['encounterId', 'epochId', 'scheduledAtId', 'relativeFromScheduledInstanceId', 'relativeToScheduledInstanceId', 'value'];
+    const focusVals = isMark ? [selAct.id] : [];
+
+    const overline = isMark ? 'WHY THIS MARK IS HERE' : 'HOW THIS VISIT IS PLACED';
+    const heading = isMark ? `${selAct.label || selAct.name} at ${selVisit.name}` : selVisit.name;
+
+    const stateActIdx = isMark ? s.activities.findIndex(a => a.label === selAct.label || a.name === selAct.name) : -1;
+    const canRemoveMark = isMark && selVisit.stateEnc && stateActIdx >= 0;
+
+    const whatText = isMark
+      ? `<code>${esc(selVisit.inst.id)}</code> schedules <code>${esc(selAct.id)}</code> (<em>${esc(selAct.label || selAct.name)}</em>) inside <code>activityIds</code>.`
+      : `<code>${esc(selVisit.inst.id)}</code> defines scheduled visit <em>${esc(selVisit.name)}</em> with ${selVisit.actIds.size} scheduled activities.`;
+    const whereText = `Linked to Encounter <code>${esc(selVisit.enc?.id || '—')}</code> within StudyEpoch <code>${esc(selVisit.ep?.id || '—')}</code> (${esc(selVisit.ep?.label || selVisit.epochLabel)}).`;
+    const whenText = selVisit.timing
+      ? `Timing <code>${esc(selVisit.timing.id)}</code> places this visit at <strong>${esc(selVisit.dayText)}</strong> (${esc(selVisit.timing.value || 'P0D')})${selVisit.hasWindow ? ` with window <strong>${esc(selVisit.windowText)}</strong>` : ''}.`
+      : `Planned for <strong>${esc(selVisit.dayText)}</strong>.`;
+
+    detailHtml = `
+      <div class="csoa-detail-card">
+        <div class="csoa-detail-left" aria-live="polite">
+          <div class="csoa-detail-overline">${overline}</div>
+          <h3 class="csoa-detail-title">${esc(heading)}</h3>
+          <ol class="csoa-detail-list">
+            <li><strong>What.</strong> ${whatText}</li>
+            <li><strong>Where.</strong> ${whereText}</li>
+            <li><strong>When.</strong> ${whenText}</li>
+          </ol>
+          ${canRemoveMark ? `
+            <div style="margin-top:14px;">
+              <button type="button" class="btn btn-sm btn-danger" data-action="soa-remove-mark" data-enc-key="${esc(selVisit.stateEnc.key)}" data-act-key="${esc(s.activities[stateActIdx].key)}">Remove mark from visit</button>
+            </div>
+          ` : ''}
+        </div>
+        <div class="csoa-detail-right">
+          <div class="csoa-json-tabs" role="tablist">
+            ${tabs.map(t => `
+              <button type="button" class="csoa-json-tab ${t.id === activeTab ? 'active' : ''}" data-soa-tab="${t.id}" ${!t.obj ? 'disabled' : ''}>${t.label}</button>
+            `).join('')}
+          </div>
+          <div class="csoa-code-card">
+            <div class="csoa-code-head">
+              <span class="csoa-code-id">${esc(currentTabObj?.id || 'No object')}</span>
+              <button type="button" class="csoa-copy-btn" data-action="soa-copy-obj">Copy</button>
+            </div>
+            <pre id="csoa-json-pre" class="csoa-code-pre">${currentTabObj ? highlightUsdmJsonLines(currentTabObj, focusKeys, focusVals) : '// No object linked'}</pre>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   return `
-    <div class="view-header">
-      <div>
-        <h2>Schedule of Activities (SoA)</h2>
-        <p>Click cells to toggle scheduled activities per visit. Compiles USDM v4.0 <code>ScheduleTimeline</code>, <code>ScheduledActivityInstance</code>, and ISO-8601 <code>Timing</code>.</p>
+    <section id="inspector-soa" class="csoa-section">
+      <div class="csoa-header">
+        <div>
+          <h2 class="csoa-title">Schedule of activities</h2>
+          <p class="csoa-entry">Entry: ${esc(activeTl?.entryCondition || 'Potential participant identified.')}</p>
+        </div>
+        <div class="csoa-controls">
+          ${timelines.length > 1 ? `
+            <label class="csoa-tl-label">
+              Timeline
+              <select id="csoa-timeline-select" class="csoa-tl-select">
+                ${timelines.map(tl => `
+                  <option value="${esc(tl.id)}" ${tl.id === activeTl?.id ? 'selected' : ''}>
+                    ${esc(tl.label || tl.name)}${tl.mainTimeline ? ' (main)' : ''}
+                  </option>
+                `).join('')}
+              </select>
+            </label>
+          ` : ''}
+          <button type="button" class="btn btn-sm ${appState.soaEditMode ? 'btn-primary' : ''}" data-action="toggle-soa-edit">
+            ${appState.soaEditMode ? 'Editing Marks (On)' : 'Edit Marks'}
+          </button>
+          <button type="button" class="btn btn-sm" data-action="add-visit">+ Add Visit</button>
+          <button type="button" class="btn btn-sm" data-action="add-activity">+ Add Activity</button>
+        </div>
       </div>
-      <div style="display:flex;gap:8px;">
-        <button class="btn btn-sm" data-action="add-visit">+ Add Visit</button>
-        <button class="btn btn-primary btn-sm" data-action="add-activity">+ Add Activity</button>
-      </div>
-    </div>
 
-    <div class="card">
-      <div class="table-wrap">
-        <table class="data-table soa-table">
+      ${timelineStripHtml}
+
+      <div class="csoa-table-wrap">
+        <table class="csoa-table">
           <thead>
-            <tr>
-              <th style="min-width:220px;">Activity</th>
-              ${s.encounters.map(enc => `
-                <th class="visit-col">
-                  <span class="visit-epoch-pill">${esc(epochByKey.get(enc.epochKey) || 'Epoch')}</span>
-                  <div>${esc(enc.label)}</div>
-                  <span class="visit-timing-sub">Day ${enc.day}${enc.windowUpper ? ` (±${enc.windowUpper}d)` : ''}</span>
+            <tr class="csoa-row-epoch">
+              <th class="csoa-sticky-col"></th>
+              ${epochGroups.map(g => `<th colspan="${g.colspan}" scope="colgroup" class="csoa-epoch-th">${esc(g.epochLabel)}</th>`).join('')}
+            </tr>
+            <tr class="csoa-row-visit">
+              <th class="csoa-sticky-col csoa-act-head">ACTIVITY</th>
+              ${visits.map(v => `
+                <th scope="col" class="csoa-visit-th ${appState.soaSelectedVisitId === v.id ? 'is-col-selected' : ''}">
+                  <button type="button" class="csoa-visit-btn" data-soa-visit="${esc(v.id)}">${esc(v.name)}</button>
                 </th>
               `).join('')}
             </tr>
+            <tr class="csoa-row-meta">
+              <th scope="row" class="csoa-sticky-col csoa-meta-label">Planned day</th>
+              ${visits.map(v => `<td class="csoa-meta-val ${appState.soaSelectedVisitId === v.id ? 'is-col-selected' : ''}">${esc(v.dayText)}</td>`).join('')}
+            </tr>
+            ${anyWindow ? `
+              <tr class="csoa-row-meta">
+                <th scope="row" class="csoa-sticky-col csoa-meta-label">Window</th>
+                ${visits.map(v => `<td class="csoa-meta-val ${appState.soaSelectedVisitId === v.id ? 'is-col-selected' : ''}">${esc(v.windowText)}</td>`).join('')}
+              </tr>
+            ` : ''}
           </thead>
           <tbody>
-            ${s.activities.map(act => `
-              <tr>
-                <td>
-                  <strong>${esc(act.label)}</strong>
-                  <div class="brand-meta">${esc(act.name)}</div>
-                </td>
-                ${s.encounters.map(enc => {
-                  const checked = (s.soaMatrix[enc.key] || []).includes(act.key);
-                  return `
-                    <td class="soa-cell" data-soa-enc="${esc(enc.key)}" data-soa-act="${esc(act.key)}" role="button" aria-pressed="${checked}" title="Toggle ${esc(act.label)} at ${esc(enc.label)}">
-                      <span class="soa-mark ${checked ? 'checked' : ''}">${checked ? '✓' : ''}</span>
-                    </td>
-                  `;
-                }).join('')}
-              </tr>
-            `).join('')}
+            ${activities.map((act, aIdx) => {
+              const stateAct = s.activities[aIdx] || s.activities.find(a => a.label === act.label || a.name === act.name);
+              return `
+                <tr class="csoa-act-row">
+                  <th scope="row" class="csoa-sticky-col csoa-act-th">${esc(act.label || act.name)}</th>
+                  ${visits.map(v => {
+                    const scheduled = v.actIds.has(act.id);
+                    const isColSel = appState.soaSelectedVisitId === v.id;
+                    const isPressed = isColSel && appState.soaSelectedActId === act.id;
+                    if (appState.soaEditMode && v.stateEnc && stateAct) {
+                      return `
+                        <td class="csoa-cell ${isColSel ? 'is-col-selected' : ''}">
+                          <button type="button" class="csoa-dot-btn is-edit-target" data-soa-enc="${esc(v.stateEnc.key)}" data-soa-act="${esc(stateAct.key)}" aria-pressed="${scheduled}" aria-label="Toggle ${esc(act.label || act.name)} at ${esc(v.name)}">
+                            <span class="csoa-dot ${scheduled ? '' : 'is-empty'}"></span>
+                          </button>
+                        </td>
+                      `;
+                    }
+                    return `
+                      <td class="csoa-cell ${isColSel ? 'is-col-selected' : ''}">
+                        ${scheduled
+                          ? `<button type="button" class="csoa-dot-btn" data-soa-inspect-visit="${esc(v.id)}" data-soa-inspect-act="${esc(act.id)}" aria-pressed="${isPressed}" aria-label="${esc(act.label || act.name)} at ${esc(v.name)}"><span class="csoa-dot ${isPressed ? 'is-pressed' : ''}"></span></button>`
+                          : `<span class="csoa-empty-cell"></span>`
+                        }
+                      </td>
+                    `;
+                  }).join('')}
+                </tr>
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
-    </div>
 
-    <details class="clean-details">
+      ${detailHtml}
+    </section>
+
+    <details class="clean-details" style="margin-top:20px;">
       <summary>Configure Visits &amp; Timings (${s.encounters.length}) <span class="field-hint">Click to expand</span></summary>
       <div class="item-list">
         ${s.encounters.map((enc, idx) => `
@@ -756,92 +1216,7 @@ function renderSoaView() {
   `;
 }
 
-// 4. BATCH GENERATOR VIEW
-function renderBatchView() {
-  const cfg = appState.batchConfig;
-  const rows = appState.batchResults.map((item, idx) => `
-    <tr>
-      <td><code style="font-family:var(--font-mono);font-size:12px;">${esc(item.filename)}</code></td>
-      <td><strong>${esc(item.title)}</strong><div class="brand-meta">${esc(item.therapeuticArea)} · ${esc(item.designKind)}</div></td>
-      <td>${item.validation.stats.classesUsedCount} classes</td>
-      <td><span class="badge ${item.validation.valid ? 'badge-valid' : 'badge-error'}">${item.validation.valid ? '✓ Valid' : '✕ Invalid'}</span></td>
-      <td style="white-space:nowrap;">
-        <button class="btn btn-sm" data-action="batch-preview" data-idx="${idx}">Inspect</button>
-        <button class="btn btn-sm" data-action="batch-download-one" data-idx="${idx}">JSON</button>
-      </td>
-    </tr>
-  `).join('');
-
-  return `
-    <div class="view-header">
-      <div>
-        <h2>Batch Generator</h2>
-        <p>Synthesize multiple distinct, CDISC CORE-validated USDM v4.0.0 studies at once and export them as a single ZIP archive.</p>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="form-grid-4" style="align-items:end;">
-        <div class="field">
-          <label for="b-count">Files (1–25)</label>
-          <input id="b-count" type="number" min="1" max="25" value="${cfg.count}" />
-        </div>
-        <div class="field">
-          <label for="b-mix">Design Mix</label>
-          <select id="b-mix">
-            <option value="mixed" ${cfg.designMix === 'mixed' ? 'selected' : ''}>Mixed</option>
-            <option value="interventional" ${cfg.designMix === 'interventional' ? 'selected' : ''}>Interventional Only</option>
-            <option value="observational" ${cfg.designMix === 'observational' ? 'selected' : ''}>Observational Only</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="b-comp">Complexity</label>
-          <select id="b-comp">
-            <option value="full" ${cfg.complexity === 'full' ? 'selected' : ''}>Full-Feature (65–76 classes)</option>
-            <option value="comprehensive" ${cfg.complexity === 'comprehensive' ? 'selected' : ''}>Comprehensive</option>
-            <option value="standard" ${cfg.complexity === 'standard' ? 'selected' : ''}>Standard</option>
-            <option value="minimal" ${cfg.complexity === 'minimal' ? 'selected' : ''}>Minimal</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="b-seed">Seed</label>
-          <input id="b-seed" type="number" value="${cfg.seed}" />
-        </div>
-      </div>
-      <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;">
-        <button id="btn-run-batch" class="btn btn-primary" data-action="run-batch">Generate ${cfg.count} Studies</button>
-      </div>
-    </div>
-
-    ${appState.batchResults.length > 0 ? `
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">Generated Dataset (${appState.batchResults.length} files)</h3>
-            <p class="card-subtitle">All payloads validated against USDM v4.0.0 schema and CDISC CORE rules.</p>
-          </div>
-          <button id="btn-download-zip" class="btn btn-primary btn-sm" data-action="download-zip">Download All as ZIP</button>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Filename</th>
-                <th>Study &amp; Design</th>
-                <th>Coverage</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
-      </div>
-    ` : ''}
-  `;
-}
-
-// 5. VALIDATE VIEW (Clean Segmented Browser Validator vs Python Backend)
+// 4. VALIDATE VIEW (Clean Segmented Browser Validator vs Python Backend)
 function renderValidateView() {
   const isBrowser = appState.validateSegment === 'browser';
   const imp = appState.importedJson;
@@ -1038,6 +1413,18 @@ function bindWorkspaceEvents() {
     });
   });
 
+  const efDesign = document.getElementById('ef-design');
+  const efPhase = document.getElementById('ef-phase');
+  const efDepth = document.getElementById('ef-depth');
+  if (efDesign) efDesign.addEventListener('change', () => { appState.exploreFilters.designType = efDesign.value; renderWorkspace(); });
+  if (efPhase) efPhase.addEventListener('change', () => { appState.exploreFilters.phaseModel = efPhase.value; renderWorkspace(); });
+  if (efDepth) efDepth.addEventListener('change', () => { appState.exploreFilters.depth = efDepth.value; renderWorkspace(); });
+  ws.querySelectorAll('[data-explore-mod]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      appState.exploreFilters.modules[cb.dataset.exploreMod] = cb.checked;
+    });
+  });
+
   ws.querySelectorAll('[data-builder-sec]').forEach(btn => {
     btn.addEventListener('click', () => {
       appState.builderSection = btn.dataset.builderSec;
@@ -1144,23 +1531,50 @@ function bindWorkspaceEvents() {
     });
   });
 
-  const bCount = document.getElementById('b-count');
-  if (bCount) {
-    const syncBatch = () => {
-      appState.batchConfig = {
-        count: Math.max(1, Math.min(25, Number(document.getElementById('b-count').value) || 5)),
-        designMix: document.getElementById('b-mix').value,
-        complexity: document.getElementById('b-comp').value,
-        seed: Number(document.getElementById('b-seed').value) || 2026
-      };
-      const btn = document.getElementById('btn-run-batch');
-      if (btn) btn.textContent = `Generate ${appState.batchConfig.count} Studies`;
-    };
-    ['b-count', 'b-mix', 'b-comp', 'b-seed'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) { el.addEventListener('input', syncBatch); el.addEventListener('change', syncBatch); }
+  const tlSelect = document.getElementById('csoa-timeline-select');
+  if (tlSelect) {
+    tlSelect.addEventListener('change', () => {
+      appState.soaSelectedTimelineId = tlSelect.value;
+      appState.soaSelectedVisitId = null;
+      appState.soaSelectedActId = null;
+      renderWorkspace();
     });
   }
+
+  ws.querySelectorAll('[data-soa-visit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.soaVisit;
+      if (appState.soaSelectedVisitId === vid && !appState.soaSelectedActId) {
+        appState.soaSelectedVisitId = null;
+      } else {
+        appState.soaSelectedVisitId = vid;
+        appState.soaSelectedActId = null;
+      }
+      renderWorkspace();
+    });
+  });
+
+  ws.querySelectorAll('[data-soa-inspect-visit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.soaInspectVisit;
+      const aid = btn.dataset.soaInspectAct;
+      if (appState.soaSelectedVisitId === vid && appState.soaSelectedActId === aid) {
+        appState.soaSelectedVisitId = null;
+        appState.soaSelectedActId = null;
+      } else {
+        appState.soaSelectedVisitId = vid;
+        appState.soaSelectedActId = aid;
+      }
+      renderWorkspace();
+    });
+  });
+
+  ws.querySelectorAll('[data-soa-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      appState.soaDetailTab = btn.dataset.soaTab;
+      renderWorkspace();
+    });
+  });
 
   const dz = document.getElementById('import-dropzone');
   const fi = document.getElementById('import-file-input');
@@ -1206,12 +1620,31 @@ function inspectRawJson(rawText, filename = 'pasted.json') {
 function handleAction(action, data) {
   const s = appState.study;
 
-  if (action === 'inspect-ref') {
+  if (action === 'reset-explore-filters') {
+    appState.exploreFilters = {
+      designType: 'all',
+      phaseModel: 'all',
+      depth: 'full',
+      modules: {
+        blinding: true,
+        decisionBranch: true,
+        estimands: true,
+        biomedicalConcepts: true,
+        devicesBiospecimens: true,
+        amendmentsNarrative: true
+      }
+    };
+    renderWorkspace();
+    showToast('Reset Explore filters');
+  } else if (action === 'inspect-ref') {
     const ref = REFERENCE_SCENARIOS.find(r => r.id === data.id);
     if (!ref) return;
-    appState.activeReferenceJson = ref.buildJson();
+    appState.activeReferenceJson = applyExploreFiltersToJson(ref.buildJson());
     appState.activeReferenceFilename = ref.filename;
     appState.study = parseUsdmToState(appState.activeReferenceJson);
+    appState.soaSelectedTimelineId = null;
+    appState.soaSelectedVisitId = null;
+    appState.soaSelectedActId = null;
     refreshJsonPane(false);
     renderWorkspace();
     setDrawerOpen(true);
@@ -1219,11 +1652,12 @@ function handleAction(action, data) {
   } else if (action === 'download-ref') {
     const ref = REFERENCE_SCENARIOS.find(r => r.id === data.id);
     if (!ref) return;
-    downloadFile(ref.filename, JSON.stringify(ref.buildJson(), null, 2));
+    const filtered = applyExploreFiltersToJson(ref.buildJson());
+    downloadFile(ref.filename, JSON.stringify(filtered, null, 2));
     showToast(`Downloaded ${ref.filename}`);
   } else if (action === 'download-ref-pack') {
     const files = REFERENCE_SCENARIOS.map(ref => {
-      const json = ref.buildJson();
+      const json = applyExploreFiltersToJson(ref.buildJson());
       return { name: ref.filename, content: JSON.stringify(json, null, 2), meta: { filename: ref.filename, title: ref.title, validation: validateUsdm(json) } };
     });
     const zipEntries = files.map(f => ({ name: f.name, content: f.content }));
@@ -1249,15 +1683,40 @@ function handleAction(action, data) {
     const tpl = TEMPLATES.find(t => t.id === data.id);
     if (!tpl) return;
     appState.activeTemplateId = tpl.id;
-    appState.study = tpl.createState();
+    const st = tpl.createState();
+    appState.study = st;
+    if (appState.exploreFilters.depth === 'full') {
+      const enriched = enrichToFullFeature(buildUsdmJson(st), {
+        isBlinded: st.blindingSchema === 'C15228',
+        includeDecisionBranch: appState.exploreFilters.modules.decisionBranch,
+        businessUnit: `${st.therapeuticArea || 'Clinical'} Development`
+      });
+      appState.activeReferenceJson = applyExploreFiltersToJson(enriched, st);
+      appState.activeReferenceFilename = `${tpl.id}_usdm_v4.json`;
+      refreshJsonPane(false);
+    } else {
+      appState.activeReferenceJson = applyExploreFiltersToJson(buildUsdmJson(st), st);
+      appState.activeReferenceFilename = `${tpl.id}_usdm_v4.json`;
+      refreshJsonPane(false);
+    }
+    appState.soaSelectedTimelineId = null;
+    appState.soaSelectedVisitId = null;
+    appState.soaSelectedActId = null;
     appState.activeTab = 'builder';
-    refreshJsonPane(true);
     renderWorkspace();
     showToast(`Loaded "${tpl.title}" in Builder`);
   } else if (action === 'download-template') {
     const tpl = TEMPLATES.find(t => t.id === data.id);
     if (!tpl) return;
-    const json = buildUsdmJson(tpl.createState());
+    const st = tpl.createState();
+    const base = appState.exploreFilters.depth === 'full'
+      ? enrichToFullFeature(buildUsdmJson(st), {
+          isBlinded: st.blindingSchema === 'C15228',
+          includeDecisionBranch: appState.exploreFilters.modules.decisionBranch,
+          businessUnit: `${st.therapeuticArea || 'Clinical'} Development`
+        })
+      : buildUsdmJson(st);
+    const json = applyExploreFiltersToJson(base, st);
     downloadFile(`${tpl.id}_usdm_v4.json`, JSON.stringify(json, null, 2));
     showToast(`Downloaded ${tpl.id}_usdm_v4.json`);
   } else if (action === 'go-builder') {
@@ -1333,68 +1792,23 @@ function handleAction(action, data) {
     const n = s.activities.length + 1;
     s.activities.push({ key: `act_${Date.now()}`, name: `ACTIVITY_${n}`, label: `Clinical Activity ${n}`, description: '' });
     refreshJsonPane(true); renderWorkspace();
-  } else if (action === 'run-batch') {
-    const isFull = appState.batchConfig.complexity === 'full';
-    const rawBatch = generateSyntheticBatch({
-      ...appState.batchConfig,
-      complexity: isFull ? 'comprehensive' : appState.batchConfig.complexity
-    });
-    appState.batchResults = isFull
-      ? rawBatch.map((item, idx) => {
-          const fullJson = enrichToFullFeature(item.json, {
-            seed: (Number(appState.batchConfig.seed) || 2026) + idx * 31 + 17,
-            randomized: true,
-            isBlinded: item.state.blindingSchema === 'C15228',
-            includeDecisionBranch: idx % 2 === 0,
-            businessUnit: `${item.therapeuticArea} Clinical Development`
-          });
-          return {
-            ...item,
-            filename: item.filename.replace('_usdm_v4.json', '_full_usdm_v4.json'),
-            json: fullJson,
-            validation: validateUsdm(fullJson),
-            isFullFeature: true
-          };
-        })
-      : rawBatch;
+  } else if (action === 'toggle-soa-edit') {
+    appState.soaEditMode = !appState.soaEditMode;
     renderWorkspace();
-    showToast(`Generated ${appState.batchResults.length} validated USDM v4.0.0 studies!`);
-  } else if (action === 'batch-preview') {
-    const item = appState.batchResults[Number(data.idx)];
-    if (!item) return;
-    appState.study = structuredClone(item.state);
-    appState.activeTemplateId = '';
-    if (item.isFullFeature) {
-      appState.activeReferenceJson = item.json;
-      appState.activeReferenceFilename = item.filename;
-      refreshJsonPane(false);
-    } else {
-      refreshJsonPane(true);
+  } else if (action === 'soa-remove-mark') {
+    const set = new Set(s.soaMatrix[data.encKey] || []);
+    set.delete(data.actKey);
+    s.soaMatrix[data.encKey] = [...set];
+    appState.soaSelectedActId = null;
+    refreshJsonPane(true);
+    renderWorkspace();
+    showToast('Removed activity from visit');
+  } else if (action === 'soa-copy-obj') {
+    const pre = document.getElementById('csoa-json-pre');
+    if (pre) {
+      navigator.clipboard?.writeText(pre.textContent || '');
+      showToast('Copied USDM object JSON');
     }
-    setDrawerOpen(true);
-  } else if (action === 'batch-download-one') {
-    const item = appState.batchResults[Number(data.idx)];
-    if (!item) return;
-    downloadFile(item.filename, JSON.stringify(item.json, null, 2));
-  } else if (action === 'download-zip') {
-    if (!appState.batchResults.length) return;
-    const files = appState.batchResults.map(item => ({
-      name: item.filename,
-      content: JSON.stringify(item.json, null, 2)
-    }));
-    files.push({
-      name: 'manifest.json',
-      content: JSON.stringify({
-        generator: 'USDM 4.0 Studio',
-        usdmVersion: '4.0.0',
-        generatedAt: new Date().toISOString(),
-        seed: appState.batchConfig.seed,
-        fileCount: appState.batchResults.length,
-        files: appState.batchResults.map(r => ({ filename: r.filename, studyId: r.studyId, designKind: r.designKind, valid: r.validation.valid }))
-      }, null, 2)
-    });
-    downloadFile(`usdm_v4_batch_${appState.batchResults.length}_files.zip`, createZipBlob(files), 'application/zip');
-    showToast(`Downloaded ZIP (${appState.batchResults.length} files)`);
   } else if (action === 'parse-pasted') {
     const txt = document.getElementById('import-paste-area')?.value || '';
     if (!txt.trim()) { showToast('Paste USDM JSON first.'); return; }

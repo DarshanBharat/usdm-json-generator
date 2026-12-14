@@ -1,6 +1,6 @@
 # USDM 4.0 Studio
 
-An interactive, client-side web studio for generating, customizing, batch-exporting, inspecting, and validating **official CDISC Unified Study Definitions Model (USDM) v4.0.0** JSON files.
+An interactive, client-side web studio for generating, customizing, inspecting, and validating **official CDISC Unified Study Definitions Model (USDM) v4.0.0** JSON files.
 
 **Live App (GitHub Pages):** https://darshanbharat.github.io/usdm-json-generator/
 
@@ -26,9 +26,7 @@ All generated payloads and built-in validation rules are derived directly from o
    - Step-by-step authoring for Overview & IDs, Design & Population (`InterventionalStudyDesign` / `ObservationalStudyDesign`), Arms / Epochs / Elements / `StudyCell` matrix, Objectives & Endpoints, Eligibility Criteria (auto-synced `EligibilityCriterionItem` + linked `EligibilityCriterion`), and Interventions / Administrations.
 3. **Interactive Schedule of Activities (SoA) Matrix**
    - Visual Visit × Activity grid that dynamically updates `ScheduleTimeline`, `ScheduledActivityInstance`, and ISO-8601 `Timing` objects.
-4. **Synthetic Batch Generator & ZIP Export**
-   - Generate 1–25 distinct, schema-validated USDM v4.0.0 JSON files with configurable design mix, complexity, and deterministic seed, and download all files + `manifest.json` in a single ZIP archive.
-5. **Import & Schema Inspector**
+4. **Import & Schema Inspector**
    - Drag-and-drop or paste any existing USDM JSON file to run 81-class OpenAPI schema validation, cross-reference ID integrity checks, and Controlled Terminology verification, or load it directly into the Studio for editing.
 
 ## Local Development
