@@ -1,0 +1,7 @@
+# Official CDISC USDM v4.0.0 Python reference model (Pydantic)
+usdm4>=0.24.0
+
+# Optional: For full 259-rule CDISC CORE CLI validation, download the official
+# CDISC CORE executable from:
+#   https://github.com/cdisc-org/cdisc-rules-engine/releases
+# and place the `core` binary on your system PATH.

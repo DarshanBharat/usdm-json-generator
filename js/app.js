@@ -21,7 +21,11 @@ const appState = {
   batchResults: [],
   importedJson: null,
   importedValidation: null,
-  importedFilename: ''
+  importedFilename: '',
+  backendUrl: 'http://127.0.0.1:8000',
+  backendHealth: null,
+  backendResult: null,
+  backendBusy: false
 };
 
 let currentJson = null;
@@ -895,17 +899,68 @@ function renderImportView() {
     `;
   }
 
+  const bh = appState.backendHealth;
+  const br = appState.backendResult;
+  const backendCard = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Official Python CDISC CORE &amp; usdm4 Backend</h3>
+          <p class="card-subtitle">Download the turnkey Python backend (<code>server.py</code>, <code>cli_validate.py</code>, <code>requirements.txt</code>, <code>Dockerfile</code>) to run official <code>usdm4</code> + CDISC CORE CLI validation locally and connect it directly to this page.</p>
+        </div>
+        <button id="btn-download-backend" class="btn btn-primary btn-sm" data-action="download-backend">Download Python Backend (ZIP)</button>
+      </div>
+
+      <div class="form-grid" style="align-items:end;">
+        <div class="field">
+          <label for="backend-url-input">Local Python Backend URL</label>
+          <input id="backend-url-input" type="text" value="${esc(appState.backendUrl)}" placeholder="http://127.0.0.1:8000" />
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-sm" data-action="test-backend" ${appState.backendBusy ? 'disabled' : ''}>Test Connection</button>
+          <button class="btn btn-primary btn-sm" data-action="run-backend-check" ${appState.backendBusy ? 'disabled' : ''}>${appState.backendBusy ? 'Running...' : 'Run Python CORE Check'}</button>
+        </div>
+      </div>
+
+      ${bh ? `
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span class="badge ${bh.ok ? 'badge-valid' : 'badge-error'}">${bh.ok ? '✓ Connected' : '✕ Not Reachable'}</span>
+          ${bh.ok ? `
+            <span class="badge ${bh.engines?.usdm4?.available ? 'badge-valid' : 'badge-warn'}">usdm4: ${bh.engines?.usdm4?.available ? 'Ready' : 'Not Installed'}</span>
+            <span class="badge ${bh.engines?.cdisc_core_cli?.available ? 'badge-valid' : 'badge-warn'}">CDISC CORE CLI: ${bh.engines?.cdisc_core_cli?.available ? 'Ready' : 'Not on PATH'}</span>
+          ` : `<span class="field-hint">${esc(bh.message)}</span>`}
+        </div>
+      ` : ''}
+
+      ${br ? `
+        <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+            <strong>Python Backend Result (${esc(br.targetName)}):</strong>
+            <span class="badge ${br.usdm4?.valid ? 'badge-valid' : (br.usdm4?.valid === false ? 'badge-error' : 'badge-warn')}">usdm4: ${br.usdm4?.valid ? 'PASS' : (br.usdm4?.valid === false ? 'FAIL' : 'SKIPPED')}</span>
+            <span class="badge ${br.cdisc_core?.valid ? 'badge-valid' : (br.cdisc_core?.valid === false ? 'badge-error' : 'badge-warn')}">CDISC CORE CLI: ${br.cdisc_core?.valid ? 'PASS' : (br.cdisc_core?.valid === false ? 'FAIL' : 'SKIPPED')}</span>
+          </div>
+          <div class="issue-item" style="margin-bottom:6px;"><strong>usdm4:</strong> ${esc(br.usdm4?.message || '')}</div>
+          <div class="issue-item"><strong>CDISC CORE CLI:</strong> ${esc(br.cdisc_core?.message || '')}</div>
+          ${(br.usdm4?.errors || []).map(e => `<div class="issue-item" style="border-left:3px solid var(--error);margin-top:4px;"><strong>[usdm4]</strong> ${esc(e.loc)}: ${esc(e.msg)}</div>`).join('')}
+          ${(br.cdisc_core?.issues || []).slice(0, 25).map(i => `<div class="issue-item" style="border-left:3px solid var(--warn);margin-top:4px;"><strong>[CORE ${esc(i.core_id || '')}]</strong> ${esc(i.message || JSON.stringify(i))}</div>`).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+
   return `
     <div class="view-header">
       <div>
         <h2>Import &amp; Validate Existing USDM JSON</h2>
-        <p>Upload or paste any USDM JSON file to validate it against all 81 official CDISC USDM v4.0.0 OpenAPI schemas, cross-reference ID rules, and Controlled Terminology — or load it into the Studio to edit.</p>
+        <p>Upload or paste any USDM JSON file to validate it against all 81 official CDISC USDM v4.0.0 OpenAPI schemas, CDISC CORE rules, and Controlled Terminology — or connect the downloadable Python backend for official <code>usdm4</code> &amp; CORE CLI verification.</p>
       </div>
     </div>
 
+    ${backendCard}
+
     <div id="import-dropzone" class="dropzone">
       <h3>Drop a USDM .json file here, or click to browse</h3>
-      <p>100% client-side — your study data never leaves your browser.</p>
+      <p>100% client-side — your study data never leaves your browser unless you click "Run Python CORE Check".</p>
       <input id="import-file-input" type="file" accept=".json,application/json" style="display:none;" />
     </div>
 
@@ -1311,6 +1366,81 @@ function handleAction(action, data) {
     refreshJsonPane(true);
     renderWorkspace();
     showToast('Loaded imported study into Study Builder!');
+  } else if (action === 'download-backend') {
+    downloadPythonBackendZip();
+  } else if (action === 'test-backend') {
+    testPythonBackend();
+  } else if (action === 'run-backend-check') {
+    runPythonBackendValidation();
+  }
+}
+
+async function downloadPythonBackendZip() {
+  const fileNames = ['server.py', 'cli_validate.py', 'requirements.txt', 'Dockerfile', 'README.md'];
+  try {
+    const entries = await Promise.all(
+      fileNames.map(async (name) => {
+        const resp = await fetch(`backend/${name}`);
+        if (!resp.ok) throw new Error(`Could not fetch backend/${name} (HTTP ${resp.status})`);
+        return { name: `usdm-core-backend/${name}`, content: await resp.text() };
+      })
+    );
+    const zipBlob = createZipBlob(entries);
+    downloadFile('usdm_core_python_backend.zip', zipBlob, 'application/zip');
+    showToast('Downloaded usdm_core_python_backend.zip!');
+  } catch (err) {
+    showToast(`Download failed: ${err.message}`);
+  }
+}
+
+function getBackendBaseUrl() {
+  const inp = document.getElementById('backend-url-input');
+  if (inp && inp.value.trim()) {
+    appState.backendUrl = inp.value.trim().replace(/\/+$/, '');
+  }
+  return appState.backendUrl;
+}
+
+async function testPythonBackend() {
+  const baseUrl = getBackendBaseUrl();
+  appState.backendBusy = true;
+  renderWorkspace();
+  try {
+    const resp = await fetch(`${baseUrl}/health`);
+    const data = await resp.json();
+    appState.backendHealth = { ok: resp.ok, engines: data.engines, message: '' };
+    showToast('Connected to local Python backend!');
+  } catch (err) {
+    appState.backendHealth = { ok: false, message: `Could not reach ${baseUrl}. Start it with: python3 server.py` };
+    showToast('Backend not reachable — run python3 server.py locally.');
+  } finally {
+    appState.backendBusy = false;
+    renderWorkspace();
+  }
+}
+
+async function runPythonBackendValidation() {
+  const baseUrl = getBackendBaseUrl();
+  const payload = appState.importedJson || currentJson;
+  const targetName = appState.importedJson ? (appState.importedFilename || 'imported_usdm.json') : activeFilename();
+  appState.backendBusy = true;
+  renderWorkspace();
+  try {
+    const resp = await fetch(`${baseUrl}/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json();
+    appState.backendHealth = { ok: true, engines: data.engines, message: '' };
+    appState.backendResult = { ...data, targetName };
+    showToast(data.valid ? 'Python backend validation PASSED!' : 'Python backend reported issues.');
+  } catch (err) {
+    appState.backendHealth = { ok: false, message: `Could not reach ${baseUrl}. Start it with: python3 server.py` };
+    showToast('Backend not reachable — run python3 server.py locally.');
+  } finally {
+    appState.backendBusy = false;
+    renderWorkspace();
   }
 }
 
