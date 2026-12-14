@@ -1,0 +1,13 @@
+{
+  "packages": [
+    "micropip",
+    "pydantic",
+    "pyyaml",
+    "python-dateutil",
+    "jsonschema",
+    "lxml",
+    "beautifulsoup4",
+    "requests",
+    "typing-extensions"
+  ]
+}

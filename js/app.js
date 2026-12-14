@@ -6,12 +6,13 @@ import { validateUsdm } from './usdm-validator.js';
 import { TEMPLATES, generateSyntheticBatch } from './usdm-templates.js';
 import { REFERENCE_SCENARIOS, generateRandomFullStudy, enrichToFullFeature } from './usdm-reference-scenarios.js';
 import { BACKEND_FILES } from './backend-bundle.js?v=202612140945';
+import { runPyScriptValidation } from './pyscript-runner.js?v=202612141042';
 import { createZipBlob } from './zip-writer.js';
 
 const appState = {
   activeTab: 'templates',
   exploreSegment: 'reference', // 'reference' | 'templates'
-  validateSegment: 'browser',  // 'browser' | 'python'
+  validateSegment: 'browser',  // 'browser' | 'pyscript' | 'python'
   builderSection: 'overview',
   activeTemplateId: TEMPLATES[0].id,
   activeReferenceJson: null,
@@ -25,6 +26,9 @@ const appState = {
   importedJson: null,
   importedValidation: null,
   importedFilename: '',
+  pyscriptBusy: false,
+  pyscriptStatus: '',
+  pyscriptResult: null,
   backendUrl: 'http://127.0.0.1:8000',
   backendHealth: null,
   backendResult: null,
@@ -947,20 +951,58 @@ function renderValidateView() {
     </div>
   `;
 
+  const pr = appState.pyscriptResult;
+  const pyscriptPane = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">In-Browser Python Validator (PyScript + Official CDISC usdm4)</h3>
+          <p class="card-subtitle">Runs real Python (Pyodide WebAssembly) and official CDISC <code>usdm4</code> Pydantic v2 validation directly in your browser — zero install, zero server, zero socket errors.</p>
+        </div>
+        <button id="btn-run-pyscript" class="btn btn-primary btn-sm" data-action="run-pyscript-check" ${appState.pyscriptBusy ? 'disabled' : ''}>
+          ${appState.pyscriptBusy ? 'Running Python...' : 'Run PyScript Validation'}
+        </button>
+      </div>
+
+      <p class="card-subtitle" style="margin-top:0;">
+        Target payload: <code>${esc(appState.importedJson ? (appState.importedFilename || 'imported_usdm.json') : activeFilename())}</code>
+        ${appState.pyscriptStatus ? `<br /><strong style="color:var(--accent);">${esc(appState.pyscriptStatus)}</strong>` : ''}
+      </p>
+
+      ${pr ? `
+        <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+            <strong>PyScript Result (${esc(pr.targetName)}):</strong>
+            <span class="badge ${pr.valid ? 'badge-valid' : 'badge-error'}">${pr.valid ? '✓ PASS (usdm4 Pydantic v2)' : `✕ FAIL (${(pr.errors || []).length} errors)`}</span>
+            ${pr.pythonVersion ? `<span class="badge">Python ${esc(pr.pythonVersion)}</span>` : ''}
+            ${pr.usdm4Version ? `<span class="badge">usdm4 ${esc(pr.usdm4Version)}</span>` : ''}
+            ${pr.elapsedMs !== undefined ? `<span class="badge">${esc(pr.elapsedMs)} ms</span>` : ''}
+          </div>
+          <div class="issue-item" style="margin-bottom:6px;">${esc(pr.message || '')}</div>
+          ${(pr.errors || []).map(e => `<div class="issue-item" style="border-left:3px solid var(--error);margin-top:4px;"><strong>[${esc(e.type || 'error')}]</strong> ${esc(e.loc)}: ${esc(e.msg)}</div>`).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+  const seg = appState.validateSegment;
+  const activePane = seg === 'browser' ? browserPane : (seg === 'pyscript' ? pyscriptPane : pythonPane);
+
   return `
     <div class="view-header">
       <div>
         <h2>Validate &amp; Import</h2>
-        <p>Inspect existing USDM files in the browser or download the Python backend for official <code>usdm4</code> &amp; CDISC CORE CLI checks.</p>
+        <p>Validate USDM JSON instantaneously in JS, run real Python (<code>usdm4</code>) right in the browser with <strong>PyScript</strong>, or download the local CLI.</p>
       </div>
     </div>
 
     <div class="segmented" role="tablist">
-      <button class="seg-btn ${isBrowser ? 'active' : ''}" data-validate-seg="browser">Browser Validator</button>
-      <button class="seg-btn ${!isBrowser ? 'active' : ''}" data-validate-seg="python">Python Backend (.py / CORE)</button>
+      <button class="seg-btn ${seg === 'browser' ? 'active' : ''}" data-validate-seg="browser">Browser Validator (JS)</button>
+      <button class="seg-btn ${seg === 'pyscript' ? 'active' : ''}" data-validate-seg="pyscript">Python (PyScript)</button>
+      <button class="seg-btn ${seg === 'python' ? 'active' : ''}" data-validate-seg="python">Local CLI (.py)</button>
     </div>
 
-    ${isBrowser ? browserPane : pythonPane}
+    ${activePane}
   `;
 }
 
@@ -1351,6 +1393,8 @@ function handleAction(action, data) {
     refreshJsonPane(true);
     renderWorkspace();
     showToast('Loaded imported study into Builder!');
+  } else if (action === 'run-pyscript-check') {
+    runInBrowserPyScript();
   } else if (action === 'download-backend') {
     downloadPythonBackendZip();
   } else if (action === 'download-backend-file') {
@@ -1359,6 +1403,35 @@ function handleAction(action, data) {
     testPythonBackend();
   } else if (action === 'run-backend-check') {
     runPythonBackendValidation();
+  }
+}
+
+async function runInBrowserPyScript() {
+  const payload = appState.importedJson || currentJson;
+  const targetName = appState.importedJson ? (appState.importedFilename || 'imported_usdm.json') : activeFilename();
+  appState.pyscriptBusy = true;
+  appState.pyscriptStatus = 'Starting PyScript runtime...';
+  renderWorkspace();
+  try {
+    const res = await runPyScriptValidation(payload, (statusMsg) => {
+      appState.pyscriptStatus = statusMsg;
+      renderWorkspace();
+    });
+    appState.pyscriptResult = { ...res, targetName };
+    appState.pyscriptStatus = '';
+    showToast(res.valid ? 'PyScript (usdm4) validation PASSED!' : 'PyScript (usdm4) reported issues.');
+  } catch (err) {
+    appState.pyscriptStatus = '';
+    appState.pyscriptResult = {
+      valid: false,
+      targetName,
+      message: err.message || 'PyScript failed to run.',
+      errors: [{ loc: 'pyscript', type: 'runtime', msg: String(err.message || err) }]
+    };
+    showToast('PyScript error — see details.');
+  } finally {
+    appState.pyscriptBusy = false;
+    renderWorkspace();
   }
 }
 
