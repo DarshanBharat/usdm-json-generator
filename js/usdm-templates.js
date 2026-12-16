@@ -640,25 +640,27 @@ export const TEMPLATES = [
       plannedSex: 'C49636',
       interventions: [],
       arms: [
-        { key: 'arm_1', name: 'ARM_1', label: 'Single Arm', description: 'Single study arm', type: 'C174266', dataOriginType: 'C188866', dataOriginDescription: 'Collected within study' }
+        { key: 'arm_1', name: 'ARM_TREATMENT', label: 'Primary Treatment Arm', description: 'Single-group investigational treatment arm', type: 'C174266', dataOriginType: 'C188866', dataOriginDescription: 'Data collected prospectively within study' }
       ],
       epochs: [
-        { key: 'ep_1', name: 'EPOCH_1', label: 'Treatment', description: 'Single treatment epoch', type: 'C101526' }
+        { key: 'ep_1', name: 'EPOCH_TREATMENT', label: 'Treatment Period', description: 'Single active treatment epoch', type: 'C101526' }
       ],
       elements: [
-        { key: 'el_1', name: 'ELEM_1', label: 'Treatment Element', description: 'Primary study element', interventionKeys: [], startRule: '', endRule: '', defaultEpochKey: 'ep_1' }
+        { key: 'el_1', name: 'ELEM_TREATMENT', label: 'Active Study Regimen', description: 'Primary study treatment element', interventionKeys: [], startRule: 'Informed consent and baseline verification', endRule: 'End of treatment visit', defaultEpochKey: 'ep_1' }
       ],
       studyCells: { 'arm_1::ep_1': ['el_1'] },
       encounters: [
-        { key: 'v_1', name: 'V1', label: 'Visit 1', epochKey: 'ep_1', day: 0, timingLabel: 'Day 1', windowLower: 0, windowUpper: 0, setting: 'C211570', contactMode: 'C175574' }
+        { key: 'v_1', name: 'BASELINE_VISIT', label: 'Baseline / Day 1 Visit', epochKey: 'ep_1', day: 0, timingLabel: 'Day 1', windowLower: 0, windowUpper: 0, setting: 'C211570', contactMode: 'C175574' }
       ],
       activities: [
-        { key: 'act_1', name: 'ACT_1', label: 'Informed Consent', description: 'Obtain consent' }
+        { key: 'act_1', name: 'INFORMED_CONSENT', label: 'Written Informed Consent', description: 'Obtain signed and dated informed consent prior to study procedures' },
+        { key: 'act_2', name: 'VITAL_SIGNS', label: 'Vital Signs & Physical Exam', description: 'Measure seated blood pressure, heart rate, temperature, and body weight' }
       ],
-      soaMatrix: { v_1: ['act_1'] },
+      soaMatrix: { v_1: ['act_1', 'act_2'] },
       objectives: [],
       eligibilityCriteria: [
-        { identifier: 'I01', category: 'C25532', text: 'Adult aged 18 to 65 years.' }
+        { identifier: 'I01', category: 'C25532', label: 'Adult Age 18–65 Years', text: 'Healthy adult male or female aged 18 to 65 years inclusive at Screening.' },
+        { identifier: 'E01', category: 'C25370', label: 'No Uncontrolled Comorbidity', text: 'Presence of any acute or unstable medical condition that could compromise participant safety.' }
       ],
       includeDocument: false,
       documentStatus: 'C85255',
@@ -682,14 +684,182 @@ function mulberry32(seed) {
 }
 
 const SYNTH_DOMAINS = [
-  { ta: 'Cardiology', ind: 'Heart Failure with Preserved Ejection Fraction', drug: 'Cardiozen', unit: 'mg', dose: 40 },
-  { ta: 'Oncology', ind: 'Metastatic Colorectal Cancer', drug: 'OncoVex', unit: 'mg', dose: 150 },
-  { ta: 'Neurology', ind: 'Relapsing-Remitting Multiple Sclerosis', drug: 'NeuroCalm', unit: 'mg', dose: 20 },
-  { ta: 'Immunology', ind: 'Moderate-to-Severe Atopic Dermatitis', drug: 'ImmunoClear', unit: 'mg', dose: 300 },
-  { ta: 'Endocrinology', ind: 'Type 2 Diabetes Mellitus', drug: 'GlycoNorm', unit: 'mg', dose: 10 },
-  { ta: 'Pulmonology', ind: 'Idiopathic Pulmonary Fibrosis', drug: 'PulmoGuard', unit: 'mg', dose: 250 },
-  { ta: 'Infectious Disease', ind: 'Chronic Hepatitis B', drug: 'ViroBlock', unit: 'mg', dose: 100 },
-  { ta: 'Hematology', ind: 'Sickle Cell Disease', drug: 'HemoFlex', unit: 'mg', dose: 500 }
+  {
+    ta: 'Cardiology',
+    ind: 'Heart Failure with Preserved Ejection Fraction',
+    drug: 'Cardiozen',
+    unit: 'mg',
+    dose: 40,
+    primaryObj: 'To evaluate improvement in functional exercise capacity and NT-proBNP reduction after 12 weeks of treatment.',
+    primaryEpLabel: 'Change in 6-Minute Walk Distance (6MWD)',
+    primaryEpText: 'Mean change from baseline to Week 12 in 6-Minute Walk Distance (meters) and log-transformed NT-proBNP.',
+    specialActivities: [
+      { key: 'act_echo', name: 'ECHOCARDIOGRAM', label: 'Transthoracic Echocardiogram (ECHO)', description: 'Left ventricular ejection fraction (LVEF) and diastolic function assessment' },
+      { key: 'act_kccq', name: 'KCCQ_PRO', label: 'Kansas City Cardiomyopathy Questionnaire (KCCQ)', description: 'Validated heart failure symptom and quality-of-life questionnaire' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Adult Age >= 40 Years with HFpEF', text: 'Adult aged >= 40 years with symptomatic chronic heart failure (NYHA Class II–III) and LVEF >= 50% on Screening echocardiogram.' },
+      { identifier: 'I02', category: 'C25532', label: 'Elevated NT-proBNP at Screening', text: 'Elevated plasma NT-proBNP >= 300 pg/mL (or >= 900 pg/mL in participants with atrial fibrillation) at Screening.' },
+      { identifier: 'I03', category: 'C25532', label: 'Stable Background Guideline Therapy', text: 'Receiving stable doses of guideline-directed diuretic and antihypertensive therapy for at least 30 days prior to Baseline.' },
+      { identifier: 'E01', category: 'C25370', label: 'Recent Acute Coronary Syndrome or Stroke', text: 'Acute myocardial infarction, coronary revascularization, or stroke within 90 days prior to Screening.' },
+      { identifier: 'E02', category: 'C25370', label: 'Severe Renal Impairment (eGFR < 30)', text: 'Estimated glomerular filtration rate (eGFR) < 30 mL/min/1.73m2 or requirement for dialysis at Screening.' },
+      { identifier: 'E03', category: 'C25370', label: 'Hypotension or Severe Bradycardia', text: 'Symptomatic hypotension with seated systolic blood pressure < 95 mmHg or resting heart rate < 50 bpm.' }
+    ]
+  },
+  {
+    ta: 'Oncology',
+    ind: 'Metastatic Colorectal Cancer',
+    drug: 'OncoVex',
+    unit: 'mg',
+    dose: 150,
+    primaryObj: 'To determine Objective Response Rate (ORR) per RECIST v1.1 by Blinded Independent Central Review.',
+    primaryEpLabel: 'Objective Response Rate (RECIST v1.1)',
+    primaryEpText: 'Proportion of participants achieving confirmed complete response (CR) or partial response (PR) per RECIST v1.1.',
+    specialActivities: [
+      { key: 'act_recist', name: 'RECIST_CT_MRI', label: 'Contrast CT/MRI Tumor Assessment (RECIST 1.1)', description: 'Chest, abdomen, and pelvis contrast imaging for target lesion measurement' },
+      { key: 'act_ecog', name: 'ECOG_PERFORMANCE', label: 'ECOG Performance Status & Biomarkers', description: 'ECOG functional status grading and circulating tumor DNA (ctDNA) draw' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Confirmed Metastatic Colorectal Adenocarcinoma', text: 'Histologically confirmed unresectable or metastatic colorectal adenocarcinoma with at least one measurable lesion per RECIST v1.1.' },
+      { identifier: 'I02', category: 'C25532', label: 'ECOG Performance Status 0 or 1', text: 'Adult aged >= 18 years with Eastern Cooperative Oncology Group (ECOG) performance status of 0 or 1 and life expectancy >= 12 weeks.' },
+      { identifier: 'I03', category: 'C25532', label: 'Adequate Bone Marrow and Organ Reserve', text: 'ANC >= 1.5 x 10^9/L, platelets >= 100 x 10^9/L, hemoglobin >= 9.0 g/dL, and total bilirubin <= 1.5x ULN.' },
+      { identifier: 'E01', category: 'C25370', label: 'Untreated CNS or Leptomeningeal Metastases', text: 'Active or untreated central nervous system (CNS) metastases or leptomeningeal disease.' },
+      { identifier: 'E02', category: 'C25370', label: 'Recent Major Surgery or Unresolved Toxicity', text: 'Major surgical procedure within 28 days prior to Cycle 1 Day 1 or unresolved Grade >= 2 toxicity from prior anticancer therapy.' },
+      { identifier: 'E03', category: 'C25370', label: 'QTcF Prolongation (> 470 msec)', text: 'Mean resting corrected QT interval (QTcF) > 470 msec on Screening triplicate 12-lead ECG.' }
+    ]
+  },
+  {
+    ta: 'Neurology',
+    ind: 'Relapsing-Remitting Multiple Sclerosis',
+    drug: 'NeuroCalm',
+    unit: 'mg',
+    dose: 20,
+    primaryObj: 'To evaluate reduction in annualized relapse rate (ARR) and new gadolinium-enhancing T1 MRI lesions.',
+    primaryEpLabel: 'Annualized Relapse Rate (ARR)',
+    primaryEpText: 'Confirmed protocol-defined clinical relapse rate per participant-year through End of Treatment.',
+    specialActivities: [
+      { key: 'act_mri', name: 'BRAIN_MRI_GAD', label: 'Brain MRI with Gadolinium Contrast', description: 'Quantitative T1 Gd+ and new/enlarging T2 lesion count' },
+      { key: 'act_edss', name: 'EDSS_NEURO_EXAM', label: 'Expanded Disability Status Scale (EDSS)', description: 'Blinded neurostatus rater EDSS disability assessment' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Confirmed RRMS (2017 McDonald Criteria)', text: 'Adult aged 18 to 55 years with confirmed diagnosis of Relapsing-Remitting Multiple Sclerosis per revised McDonald criteria.' },
+      { identifier: 'I02', category: 'C25532', label: 'EDSS Score 0.0 to 5.5 at Screening', text: 'Expanded Disability Status Scale (EDSS) score between 0.0 and 5.5 inclusive at Screening and Baseline.' },
+      { identifier: 'I03', category: 'C25532', label: 'Documented Recent Relapse or MRI Activity', text: 'At least 1 documented clinical relapse in the past 12 months or >= 1 Gd-enhancing MRI lesion within 6 months.' },
+      { identifier: 'E01', category: 'C25370', label: 'Primary Progressive MS Diagnosis', text: 'Diagnosis of Primary Progressive Multiple Sclerosis (PPMS) or non-active secondary progressive MS.' },
+      { identifier: 'E02', category: 'C25370', label: 'Active Opportunistic Infection or Lymphopenia', text: 'Absolute lymphocyte count < 0.8 x 10^9/L, active tuberculosis, or positive HIV/Hepatitis B/C serology.' },
+      { identifier: 'E03', category: 'C25370', label: 'Contraindication to Brain MRI', text: 'Metallic implants, pacemaker, or severe claustrophobia precluding contrast-enhanced brain MRI.' }
+    ]
+  },
+  {
+    ta: 'Immunology',
+    ind: 'Moderate-to-Severe Atopic Dermatitis',
+    drug: 'ImmunoClear',
+    unit: 'mg',
+    dose: 300,
+    primaryObj: 'To evaluate skin clearance (EASI-75) and Investigator Global Assessment (IGA 0/1) response at Week 12.',
+    primaryEpLabel: 'EASI-75 Response at Week 12',
+    primaryEpText: 'Proportion of participants achieving >= 75% reduction in Eczema Area and Severity Index (EASI) from baseline to Week 12.',
+    specialActivities: [
+      { key: 'act_easi', name: 'EASI_IGA_SCORING', label: 'EASI & Investigator Global Assessment (IGA)', description: 'Standardized dermatologic body surface area and severity scoring' },
+      { key: 'act_itch', name: 'PRURITUS_NRS_DIARY', label: 'Peak Pruritus NRS & DLQI Questionnaire', description: 'Daily itch numerical rating scale and Dermatology Life Quality Index' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Chronic Atopic Dermatitis (>= 1 Year)', text: 'Adult aged 18 to 75 years with chronic Atopic Dermatitis present for at least 1 year prior to Screening.' },
+      { identifier: 'I02', category: 'C25532', label: 'EASI >= 16, IGA >= 3, and BSA >= 10%', text: 'Moderate-to-severe disease at Baseline defined by EASI >= 16, IGA >= 3, and affected body surface area >= 10%.' },
+      { identifier: 'I03', category: 'C25532', label: 'Inadequate Response to Topical Corticosteroids', text: 'Documented inadequate response or intolerance to medium-to-high potency topical corticosteroids within 6 months.' },
+      { identifier: 'E01', category: 'C25370', label: 'Recent Systemic Immunosuppressants or Biologics', text: 'Use of systemic JAK inhibitors, cyclosporine, or dupilumab within 4–12 weeks prior to Baseline.' },
+      { identifier: 'E02', category: 'C25370', label: 'Active Cutaneous Infection', text: 'Active skin infection (bacterial, viral, or fungal) requiring systemic antimicrobial therapy within 14 days.' },
+      { identifier: 'E03', category: 'C25370', label: 'Pregnancy or Breastfeeding', text: 'Pregnant or lactating females, or participants unwilling to use effective contraception during the study.' }
+    ]
+  },
+  {
+    ta: 'Endocrinology',
+    ind: 'Type 2 Diabetes Mellitus',
+    drug: 'GlycoNorm',
+    unit: 'mg',
+    dose: 10,
+    primaryObj: 'To demonstrate superiority in reducing HbA1c (%) from baseline to Week 12 compared with control.',
+    primaryEpLabel: 'Change from Baseline in HbA1c (%)',
+    primaryEpText: 'Mean change from baseline to Week 12 in central-laboratory glycated hemoglobin (HbA1c %).',
+    specialActivities: [
+      { key: 'act_hba1c', name: 'HBA1C_FASTING_GLUCOSE', label: 'Fasting HbA1c & Plasma Glucose Panel', description: 'Central laboratory HbA1c, fasting plasma glucose, and C-peptide' },
+      { key: 'act_cgm', name: 'GLUCOSE_HYPO_DIARY', label: 'Self-Monitored Blood Glucose & Hypoglycemia Log', description: 'Review 7-point glucose profiles and documented hypoglycemic episodes' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Confirmed Type 2 Diabetes (HbA1c 7.0–10.5%)', text: 'Adult aged 18 to 75 years with Type 2 Diabetes Mellitus and central lab HbA1c >= 7.0% and <= 10.5% at Screening.' },
+      { identifier: 'I02', category: 'C25532', label: 'Stable Metformin Background Therapy', text: 'Receiving stable metformin >= 1500 mg/day (or maximum tolerated dose) for at least 8 weeks prior to Screening.' },
+      { identifier: 'I03', category: 'C25532', label: 'BMI 23.0 to 45.0 kg/m2', text: 'Body mass index (BMI) between 23.0 and 45.0 kg/m2 inclusive with stable body weight (+/- 5%) over past 3 months.' },
+      { identifier: 'E01', category: 'C25370', label: 'Type 1 Diabetes or Diabetic Ketoacidosis', text: 'Diagnosis of Type 1 Diabetes Mellitus or history of diabetic ketoacidosis (DKA) within 12 months.' },
+      { identifier: 'E02', category: 'C25370', label: 'History of Acute or Chronic Pancreatitis', text: 'History of acute or chronic pancreatitis or Screening serum amylase/lipase > 3x ULN.' },
+      { identifier: 'E03', category: 'C25370', label: 'Severe Hypoglycemia in Past 6 Months', text: 'History of >= 1 episode of Level 3 severe hypoglycemia requiring third-party assistance within 6 months.' }
+    ]
+  },
+  {
+    ta: 'Pulmonology',
+    ind: 'Idiopathic Pulmonary Fibrosis',
+    drug: 'PulmoGuard',
+    unit: 'mg',
+    dose: 250,
+    primaryObj: 'To evaluate reduction in the rate of Forced Vital Capacity (FVC) decline over 12 weeks.',
+    primaryEpLabel: 'Change from Baseline in FVC (mL)',
+    primaryEpText: 'Absolute change from baseline to Week 12 in centrally over-read Forced Vital Capacity (FVC, mL).',
+    specialActivities: [
+      { key: 'act_spiro', name: 'SPIROMETRY_FVC_DLCO', label: 'Spirometry (FVC) & Diffusing Capacity (DLCO)', description: 'ATS/ERS-standardized triplicate spirometry and gas transfer assessment' },
+      { key: 'act_hrct', name: 'CHEST_HRCT_SCAN', label: 'High-Resolution Chest CT (HRCT)', description: 'Quantitative interstitial lung fibrosis scoring by central radiology' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Confirmed IPF on Chest HRCT', text: 'Adult aged >= 40 years with confirmed diagnosis of Idiopathic Pulmonary Fibrosis (UIP pattern on central HRCT).' },
+      { identifier: 'I02', category: 'C25532', label: 'FVC 45% to 85% Predicted at Screening', text: 'Forced Vital Capacity (FVC) >= 45% and <= 85% of predicted normal and DLCO >= 30% predicted at Screening.' },
+      { identifier: 'I03', category: 'C25532', label: 'FEV1/FVC Ratio >= 0.70', text: 'Pre-bronchodilator FEV1/FVC ratio >= 0.70 confirming absence of primary obstructive airway disease.' },
+      { identifier: 'E01', category: 'C25370', label: 'Acute IPF Exacerbation Within 3 Months', text: 'Clinically significant acute exacerbation of IPF or lower respiratory tract infection within 12 weeks.' },
+      { identifier: 'E02', category: 'C25370', label: 'Hepatic Transaminases > 2x ULN', text: 'AST or ALT > 2.0x ULN or total bilirubin > 1.5x ULN at Screening.' },
+      { identifier: 'E03', category: 'C25370', label: 'Active Smoking or Severe Pulmonary Hypertension', text: 'Current cigarette smoking within 3 months or severe pulmonary arterial hypertension requiring vasodilators.' }
+    ]
+  },
+  {
+    ta: 'Infectious Disease',
+    ind: 'Chronic Hepatitis B',
+    drug: 'ViroBlock',
+    unit: 'mg',
+    dose: 100,
+    primaryObj: 'To evaluate reduction in serum HBsAg and HBV DNA suppression at End of Treatment.',
+    primaryEpLabel: 'Change in Quantitative HBsAg (log10 IU/mL)',
+    primaryEpText: 'Mean change from baseline to Week 12 in serum quantitative Hepatitis B surface antigen (HBsAg, log10 IU/mL).',
+    specialActivities: [
+      { key: 'act_hbv', name: 'HBV_VIROLOGY_PANEL', label: 'Quantitative HBV DNA & HBsAg Virology Panel', description: 'PCR viral load quantification, HBsAg, HBeAg, and anti-HBs serology' },
+      { key: 'act_fibro', name: 'LIVER_ELASTOGRAPHY', label: 'Transient Liver Elastography (FibroScan)', description: 'Non-invasive liver stiffness measurement (kPa) and hepatic safety review' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Chronic HBV Infection (>= 6 Months)', text: 'Adult aged 18 to 65 years with documented HBsAg positivity for at least 6 months prior to Screening.' },
+      { identifier: 'I02', category: 'C25532', label: 'Quantitative HBsAg >= 100 IU/mL', text: 'Screening serum quantitative HBsAg >= 100 IU/mL and HBV DNA >= 2,000 IU/mL (or virally suppressed on NUC therapy).' },
+      { identifier: 'I03', category: 'C25532', label: 'Compensated Liver Function (Child-Pugh A)', text: 'Absence of cirrhosis or compensated Child-Pugh Class A liver disease with FibroScan < 12.5 kPa.' },
+      { identifier: 'E01', category: 'C25370', label: 'HIV, HCV, or HDV Co-Infection', text: 'Positive serology for HIV-1/2, Hepatitis C virus (HCV RNA positive), or Hepatitis D virus (anti-HDV positive).' },
+      { identifier: 'E02', category: 'C25370', label: 'Decompensated Cirrhosis or HCC', text: 'History of hepatic decompensation (ascites, variceal bleeding, encephalopathy) or hepatocellular carcinoma.' },
+      { identifier: 'E03', category: 'C25370', label: 'ALT Flare > 5x ULN at Screening', text: 'Screening serum ALT > 5x ULN or INR > 1.3.' }
+    ]
+  },
+  {
+    ta: 'Hematology',
+    ind: 'Sickle Cell Disease',
+    drug: 'HemoFlex',
+    unit: 'mg',
+    dose: 500,
+    primaryObj: 'To evaluate hemoglobin elevation (>= 1.0 g/dL) and reduction in vaso-occlusive crises (VOCs).',
+    primaryEpLabel: 'Hemoglobin Response (>= 1.0 g/dL Increase)',
+    primaryEpText: 'Proportion of participants achieving a >= 1.0 g/dL increase in hemoglobin from baseline to Week 12.',
+    specialActivities: [
+      { key: 'act_hgb', name: 'HEMOLYSIS_HGB_PANEL', label: 'Hemoglobin, Reticulocyte & Hemolysis Panel', description: 'Complete blood count, HbF/HbS electrophoresis, LDH, and indirect bilirubin' },
+      { key: 'act_voc', name: 'VOC_PAIN_DIARY', label: 'Vaso-Occlusive Crisis (VOC) & Pain Diary', description: 'Electronic daily pain crisis log and opioid analgesia utilization review' }
+    ],
+    criteria: [
+      { identifier: 'I01', category: 'C25532', label: 'Confirmed Sickle Cell Disease (HbSS or HbS/Beta0)', text: 'Adult aged 18 to 65 years with documented Sickle Cell Disease (HbSS or HbS/beta0-thalassemia genotype).' },
+      { identifier: 'I02', category: 'C25532', label: 'Baseline Hemoglobin 5.5 to 10.5 g/dL', text: 'Baseline hemoglobin >= 5.5 g/dL and <= 10.5 g/dL with >= 2 vaso-occlusive crises in the prior 12 months.' },
+      { identifier: 'I03', category: 'C25532', label: 'Stable Hydroxyurea Regimen (If Used)', text: 'If receiving hydroxyurea, on a stable weight-adjusted dose for at least 90 days prior to Screening.' },
+      { identifier: 'E01', category: 'C25370', label: 'Recent Red Blood Cell Transfusion (< 60 Days)', text: 'Receipt of red blood cell transfusion within 60 days prior to Day 1 or enrolled in a chronic transfusion program.' },
+      { identifier: 'E02', category: 'C25370', label: 'Hospitalization for VOC Within 14 Days', text: 'Hospitalization for acute vaso-occlusive crisis or acute chest syndrome within 14 days prior to Baseline.' },
+      { identifier: 'E03', category: 'C25370', label: 'Severe Hepatic or Renal Dysfunction', text: 'ALT > 3x ULN or eGFR < 45 mL/min/1.73m2 at Screening.' }
+    ]
+  }
 ];
 
 const SYNTH_SPONSORS = [
@@ -734,16 +904,16 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
       { key: 'iv_1', name: `${dom.drug.toUpperCase()}_${dom.dose}`, label: `${dom.drug} ${dom.dose} mg`, description: `Investigational ${dom.ta.toLowerCase()} therapy`, role: 'C41161', type: 'C1909', doseValue: dom.dose, doseUnit: 'C28253', route: pick(['C38288', 'C38276', 'C38299']), frequency: pick(['C25473', 'C67069']) }
     ];
     if (!isObs && armCount >= 2) {
-      interventions.push({ key: 'iv_2', name: 'PLACEBO', label: 'Matching Placebo', description: 'Placebo comparator', role: 'C753', type: 'C1909', doseValue: 0, doseUnit: 'C28253', route: 'C38288', frequency: 'C25473' });
+      interventions.push({ key: 'iv_2', name: 'MATCHING_PLACEBO', label: 'Matching Placebo', description: 'Matching placebo comparator', role: 'C753', type: 'C1909', doseValue: 0, doseUnit: 'C28253', route: 'C38288', frequency: 'C25473' });
     }
 
     const arms = [];
     for (let a = 0; a < armCount; a++) {
       arms.push({
         key: `arm_${a + 1}`,
-        name: a === 0 ? (isObs ? 'OBS_COHORT' : `ARM_${dom.drug.toUpperCase()}`) : (a === 1 ? 'ARM_CONTROL' : `ARM_HIGH_DOSE`),
-        label: a === 0 ? (isObs ? `${dom.ind} Observational Cohort` : `${dom.drug} ${dom.dose} mg`) : (a === 1 ? 'Placebo Control' : `${dom.drug} ${dom.dose * 2} mg`),
-        description: `Study arm ${a + 1} for ${studyId}`,
+        name: a === 0 ? (isObs ? 'OBS_COHORT' : `ARM_${dom.drug.toUpperCase()}`) : (a === 1 ? 'ARM_PLACEBO' : `ARM_${dom.drug.toUpperCase()}_HIGH`),
+        label: a === 0 ? (isObs ? `${dom.ind} Observational Cohort` : `${dom.drug} ${dom.dose} mg Arm`) : (a === 1 ? 'Placebo Control Arm' : `${dom.drug} ${dom.dose * 2} mg High-Dose Arm`),
+        description: a === 0 ? `Primary ${isObs ? 'observational cohort' : 'investigational treatment arm'} for ${dom.ind}` : (a === 1 ? 'Matching placebo control arm' : `High-dose ${dom.drug} exploratory arm`),
         type: isObs ? 'C174270' : (a === 1 ? 'C174268' : 'C174266'),
         dataOriginType: isObs ? 'C165830' : 'C188866',
         dataOriginDescription: isObs ? 'Real-world registry and EHR data' : 'Prospective clinical trial data'
@@ -751,32 +921,32 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
     }
 
     const epochs = complexity === 'minimal'
-      ? [{ key: 'ep_trt', name: 'TREATMENT', label: isObs ? 'Observation' : 'Treatment', description: 'Primary study epoch', type: 'C101526' }]
+      ? [{ key: 'ep_trt', name: 'TREATMENT_PERIOD', label: isObs ? 'Observation Period' : 'Treatment Period', description: 'Primary study epoch', type: 'C101526' }]
       : [
-          { key: 'ep_scr', name: 'SCREENING', label: 'Screening', description: 'Screening epoch', type: 'C202487' },
-          { key: 'ep_trt', name: 'TREATMENT', label: isObs ? 'Observation' : 'Treatment', description: 'Active study period', type: 'C101526' },
-          { key: 'ep_fu', name: 'FOLLOW_UP', label: 'Follow-Up', description: 'Safety follow-up epoch', type: 'C202578' }
+          { key: 'ep_scr', name: 'SCREENING_PERIOD', label: 'Screening', description: '14-day screening and eligibility confirmation', type: 'C202487' },
+          { key: 'ep_trt', name: 'TREATMENT_PERIOD', label: isObs ? 'Observation' : 'Active Treatment', description: '12-week active study period', type: 'C101526' },
+          { key: 'ep_fu', name: 'SAFETY_FOLLOWUP', label: 'Safety Follow-Up', description: '4-week post-treatment safety follow-up', type: 'C202578' }
         ];
 
     const elements = [];
     const studyCells = {};
     if (complexity !== 'minimal') {
-      elements.push({ key: 'el_scr', name: 'ELEM_SCR', label: 'Screening', description: 'Eligibility checks', interventionKeys: [], startRule: 'Consent', endRule: 'Enrollment', defaultEpochKey: 'ep_scr' });
+      elements.push({ key: 'el_scr', name: 'ELEM_SCREENING', label: 'Screening & Eligibility', description: 'Informed consent, screening labs, and baseline verification', interventionKeys: [], startRule: 'Informed consent signed', endRule: 'Eligibility confirmed', defaultEpochKey: 'ep_scr' });
     }
     arms.forEach((arm, idx) => {
       elements.push({
         key: `el_trt_${idx}`,
-        name: `ELEM_TRT_${idx + 1}`,
-        label: `${arm.label} Period`,
-        description: `Treatment element for ${arm.label}`,
+        name: `ELEM_${arm.name}`,
+        label: `${arm.label} Regimen`,
+        description: `Active study period for ${arm.label}`,
         interventionKeys: interventions[idx] ? [interventions[idx].key] : [],
-        startRule: 'Day 1',
-        endRule: 'End of treatment',
+        startRule: 'Day 1 dosing / enrollment',
+        endRule: 'Week 12 End of Treatment',
         defaultEpochKey: 'ep_trt'
       });
     });
     if (complexity !== 'minimal') {
-      elements.push({ key: 'el_fu', name: 'ELEM_FU', label: 'Follow-Up', description: 'Post-treatment follow-up', interventionKeys: [], startRule: 'EoT', endRule: 'EoS', defaultEpochKey: 'ep_fu' });
+      elements.push({ key: 'el_fu', name: 'ELEM_FOLLOWUP', label: 'Safety Follow-Up', description: 'Post-treatment adverse event and clinical follow-up', interventionKeys: [], startRule: 'End of Treatment', endRule: 'Final Safety Follow-Up complete', defaultEpochKey: 'ep_fu' });
     }
 
     arms.forEach((arm, idx) => {
@@ -787,36 +957,38 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
       });
     });
 
-    const visitCount = complexity === 'minimal' ? 2 : (complexity === 'comprehensive' ? 6 : 4);
-    const encounters = [];
-    const dayOffsets = complexity === 'minimal' ? [0, 28] : [-14, 0, 28, 56, 84, 112];
-    for (let v = 0; v < visitCount; v++) {
-      const day = dayOffsets[v] ?? v * 28;
-      const epKey = day < 0 ? 'ep_scr' : (v === visitCount - 1 && epochs.some(e => e.key === 'ep_fu') ? 'ep_fu' : 'ep_trt');
-      encounters.push({
-        key: `v_${v + 1}`,
-        name: `V${v + 1}`,
-        label: day < 0 ? 'Screening' : (day === 0 ? 'Baseline / Day 1' : (epKey === 'ep_fu' ? 'Follow-Up' : `Day ${day}`)),
-        epochKey: epKey,
-        day,
-        timingLabel: day === 0 ? 'Day 1' : `Day ${day}`,
-        windowLower: day <= 0 ? 0 : 3,
-        windowUpper: day <= 0 ? 0 : 3,
-        setting: epKey === 'ep_fu' ? 'C18002' : 'C211570',
-        contactMode: epKey === 'ep_fu' ? 'C171537' : 'C175574'
-      });
-    }
+    const visitTemplates = complexity === 'minimal'
+      ? [
+          { key: 'v_bl', name: 'BASELINE_VISIT', label: 'Baseline / Day 1', epochKey: 'ep_trt', day: 0, timingLabel: 'Day 1', windowLower: 0, windowUpper: 0, setting: 'C211570', contactMode: 'C175574' },
+          { key: 'v_eot', name: 'EOT_WEEK4', label: 'Week 4 (End of Study)', epochKey: 'ep_trt', day: 28, timingLabel: 'Week 4 (Day 28)', windowLower: 3, windowUpper: 3, setting: 'C211570', contactMode: 'C175574' }
+        ]
+      : (complexity === 'comprehensive'
+          ? [
+              { key: 'v_scr', name: 'SCREENING_VISIT', label: 'Screening Visit', epochKey: 'ep_scr', day: -14, timingLabel: 'Day -14', windowLower: 0, windowUpper: 7, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_bl', name: 'BASELINE_DAY1', label: 'Baseline / Day 1', epochKey: 'ep_trt', day: 0, timingLabel: 'Day 1', windowLower: 0, windowUpper: 0, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_w4', name: 'WEEK_4_VISIT', label: 'Week 4 Visit', epochKey: 'ep_trt', day: 28, timingLabel: 'Week 4 (Day 28)', windowLower: 3, windowUpper: 3, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_w8', name: 'WEEK_8_VISIT', label: 'Week 8 Visit', epochKey: 'ep_trt', day: 56, timingLabel: 'Week 8 (Day 56)', windowLower: 3, windowUpper: 3, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_w12', name: 'WEEK_12_EOT', label: 'Week 12 (End of Treatment)', epochKey: 'ep_trt', day: 84, timingLabel: 'Week 12 (Day 84)', windowLower: 3, windowUpper: 3, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_fu', name: 'SAFETY_FOLLOWUP', label: 'Week 16 Safety Follow-Up', epochKey: 'ep_fu', day: 112, timingLabel: 'Week 16 (Day 112)', windowLower: 5, windowUpper: 5, setting: 'C18002', contactMode: 'C171537' }
+            ]
+          : [
+              { key: 'v_scr', name: 'SCREENING_VISIT', label: 'Screening Visit', epochKey: 'ep_scr', day: -14, timingLabel: 'Day -14', windowLower: 0, windowUpper: 7, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_bl', name: 'BASELINE_DAY1', label: 'Baseline / Day 1', epochKey: 'ep_trt', day: 0, timingLabel: 'Day 1', windowLower: 0, windowUpper: 0, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_w12', name: 'WEEK_12_EOT', label: 'Week 12 (End of Treatment)', epochKey: 'ep_trt', day: 84, timingLabel: 'Week 12 (Day 84)', windowLower: 3, windowUpper: 3, setting: 'C211570', contactMode: 'C175574' },
+              { key: 'v_fu', name: 'SAFETY_FOLLOWUP', label: 'Week 16 Safety Follow-Up', epochKey: 'ep_fu', day: 112, timingLabel: 'Week 16 (Day 112)', windowLower: 5, windowUpper: 5, setting: 'C18002', contactMode: 'C171537' }
+            ]);
+    const encounters = visitTemplates;
 
-    const allActivities = [
-      { key: 'act_ic', name: 'INFORMED_CONSENT', label: 'Informed Consent', description: 'Written informed consent' },
-      { key: 'act_vs', name: 'VITAL_SIGNS', label: 'Vital Signs', description: 'BP, HR, temperature, weight' },
-      { key: 'act_lab', name: 'SAFETY_LABS', label: 'Clinical Safety Labs', description: 'Hematology and serum chemistry' },
-      { key: 'act_ecg', name: 'ECG_12LEAD', label: '12-Lead ECG', description: 'Resting 12-lead ECG' },
-      { key: 'act_ae', name: 'AE_REVIEW', label: 'Adverse Event Monitoring', description: 'TEAEs and concomitant medications' },
-      { key: 'act_pro', name: 'EPRO_ASSESSMENT', label: 'Patient-Reported Outcomes', description: 'Validated disease questionnaire' }
+    const coreActivities = [
+      { key: 'act_ic', name: 'INFORMED_CONSENT', label: 'Written Informed Consent', description: 'Obtain signed and dated informed consent prior to study assessments' },
+      { key: 'act_vs', name: 'VITAL_SIGNS_EXAM', label: 'Physical Exam & Vital Signs', description: 'Seated blood pressure, heart rate, temperature, respiratory rate, and weight' },
+      { key: 'act_lab', name: 'SAFETY_LAB_PANEL', label: 'Fasting Hematology & Chemistry Labs', description: 'CBC with differential, comprehensive metabolic panel, hepatic & renal function' },
+      { key: 'act_ecg', name: 'ECG_12LEAD', label: '12-Lead Electrocardiogram (ECG)', description: 'Resting 12-lead ECG with QTcF interval verification' },
+      ...dom.specialActivities,
+      ...(isObs ? [] : [{ key: 'act_disp', name: 'DRUG_DISPENSATION', label: `${dom.drug} Dispensation & Accountability`, description: 'Dispense study drug kits and review dosing compliance' }]),
+      { key: 'act_ae', name: 'AE_CONMED_REVIEW', label: 'Adverse Events & Concomitant Meds', description: 'Capture TEAEs, SAEs, and changes in concomitant medications' }
     ];
-    const actCount = complexity === 'minimal' ? 2 : (complexity === 'comprehensive' ? 6 : 4);
-    const activities = allActivities.slice(0, actCount);
+    const activities = complexity === 'minimal' ? coreActivities.slice(0, 3) : (complexity === 'standard' ? coreActivities.slice(0, 6) : coreActivities);
 
     const soaMatrix = {};
     encounters.forEach((enc, idx) => {
@@ -824,7 +996,9 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
       if (idx === 0) acts.push('act_ic');
       activities.forEach(a => {
         if (a.key === 'act_ic') return;
-        if (a.key === 'act_ae' || idx === 0 || rand() > 0.35) acts.push(a.key);
+        if (a.key === 'act_ae' || idx === 0 || idx === encounters.length - 2 || rand() > 0.35) {
+          acts.push(a.key);
+        }
       });
       soaMatrix[enc.key] = [...new Set(acts)];
     });
@@ -832,12 +1006,12 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
     const state = {
       studyName: studyId.replace(/-/g, '_'),
       studyLabel: `${dom.ta}: ${dom.drug} in ${dom.ind}`,
-      studyDescription: `Synthetic USDM v4.0.0 ${isObs ? 'observational' : 'interventional'} study for ${dom.ind}.`,
+      studyDescription: `Clinical ${isObs ? 'observational cohort' : 'interventional'} study evaluating ${dom.drug} in adult participants with ${dom.ind}.`,
       studyId,
       nctId,
       versionIdentifier: complexity === 'comprehensive' ? '2.0' : '1.0',
-      rationale: `Evaluate clinical outcomes of ${dom.drug} in participants with ${dom.ind}.`,
-      officialTitle: `A ${isObs ? 'Prospective Observational' : 'Multicenter Randomized'} Study Evaluating ${dom.drug} in Adult Participants with ${dom.ind}`,
+      rationale: `Evaluate clinical efficacy and safety of ${dom.drug} in adult participants with ${dom.ind}.`,
+      officialTitle: `A ${isObs ? 'Prospective, Multicenter, Observational Cohort' : 'Multicenter, Randomized, Controlled'} Study to Evaluate the Efficacy and Safety of ${dom.drug} in Adult Participants with ${dom.ind}`,
       briefTitle: `${dom.drug} in ${dom.ind}`,
       acronym: `${dom.drug.toUpperCase()}-${numId}`,
       sponsorName: sponsor,
@@ -845,8 +1019,8 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
       sponsorDuns: String(randInt(100000000, 999999999)),
       approvalDate: `2026-${String(randInt(1, 11)).padStart(2, '0')}-${String(randInt(1, 28)).padStart(2, '0')}`,
       designKind: isObs ? 'ObservationalStudyDesign' : 'InterventionalStudyDesign',
-      designName: isObs ? 'OBS_DESIGN_1' : 'INT_DESIGN_1',
-      designLabel: isObs ? 'Observational Study Design' : 'Interventional Study Design',
+      designName: isObs ? 'OBS_COHORT_DESIGN' : 'INTERVENTIONAL_DESIGN',
+      designLabel: isObs ? 'Observational Cohort Study Design' : 'Randomized Controlled Study Design',
       designRationale: 'Scientifically aligned design for primary clinical endpoint evaluation.',
       studyPhase: phase,
       interventionalModel: isObs ? 'C82639' : model,
@@ -861,10 +1035,10 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
       indicationName: dom.ind,
       indicationDescription: `Adults diagnosed with ${dom.ind}`,
       isRareDisease: dom.ind === 'Idiopathic Pulmonary Fibrosis' || dom.ind === 'Sickle Cell Disease',
-      populationLabel: `${dom.ind} Population`,
-      populationDescription: `Adult participants diagnosed with ${dom.ind}`,
+      populationLabel: `Adults with ${dom.ind}`,
+      populationDescription: `Eligible adult participants diagnosed with ${dom.ind}`,
       includesHealthySubjects: false,
-      plannedEnrollment: randInt(40, 600),
+      plannedEnrollment: randInt(60, 480),
       minAge: 18,
       maxAge: pick([65, 75, 80, 85]),
       plannedSex: 'C49636',
@@ -879,21 +1053,26 @@ export function generateSyntheticBatch({ count = 5, designMix = 'mixed', complex
       objectives: complexity === 'minimal' ? [] : [
         {
           level: 'C85826',
-          label: 'Primary Objective',
-          text: `To evaluate the clinical effectiveness of ${dom.drug} in participants with ${dom.ind}.`,
+          label: 'Primary Efficacy Objective',
+          text: dom.primaryObj,
           endpoints: [
-            { level: 'C94496', label: 'Primary Clinical Endpoint', text: `Change from baseline in primary ${dom.ta.toLowerCase()} clinical score at End of Treatment.`, purpose: 'Primary efficacy assessment' }
+            { level: 'C94496', label: dom.primaryEpLabel, text: dom.primaryEpText, purpose: 'Primary efficacy assessment' }
+          ]
+        },
+        {
+          level: 'C85827',
+          label: 'Secondary Safety Objective',
+          text: `To evaluate the safety and tolerability of ${dom.drug} in participants with ${dom.ind}.`,
+          endpoints: [
+            { level: 'C139173', label: 'Treatment-Emergent Adverse Events (TEAEs)', text: 'Incidence, severity, and seriousness of TEAEs, SAEs, and clinically significant laboratory abnormalities through Safety Follow-Up.', purpose: 'Safety evaluation' }
           ]
         }
       ],
-      eligibilityCriteria: [
-        { identifier: 'I01', category: 'C25532', text: `Adult aged >= 18 years with confirmed diagnosis of ${dom.ind}.` },
-        { identifier: 'E01', category: 'C25370', text: 'History of severe hypersensitivity to study intervention or related compounds.' }
-      ],
+      eligibilityCriteria: complexity === 'minimal' ? dom.criteria.slice(0, 2) : dom.criteria.map(c => ({ ...c })),
       includeDocument: complexity !== 'minimal',
       documentStatus: 'C25508',
       includeAmendment: complexity === 'comprehensive',
-      amendmentSummary: 'Updated visit windows and laboratory safety criteria.',
+      amendmentSummary: 'Clarified eligibility laboratory thresholds and visit assessment windows.',
       amendmentReason: 'C207605'
     };
 

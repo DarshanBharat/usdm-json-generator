@@ -235,22 +235,42 @@ export function buildUsdmJson(state) {
   }
 
   // 6. Eligibility Criterion Items (at StudyVersion level) & Criteria (at StudyDesign level)
+  const summarizeLabel = (text, fallback) => {
+    const clean = String(text || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return fallback;
+    if (clean.length <= 68) return clean.replace(/\.$/, '');
+    const cut = clean.slice(0, 68);
+    const lastSpace = cut.lastIndexOf(' ');
+    return (lastSpace > 30 ? cut.slice(0, lastSpace) : cut).replace(/[.,;:\s]+$/, '') + '…';
+  };
+
   const eligibilityCriterionItems = [];
   const eligibilityCriteria = [];
   const criterionIds = [];
   const rawCriteria = state.eligibilityCriteria || [];
+  let inclCount = 0;
+  let exclCount = 0;
 
-  rawCriteria.forEach((c, idx) => {
+  rawCriteria.forEach((c) => {
+    const isExcl = c.category === 'C25370';
+    if (isExcl) exclCount++;
+    else inclCount++;
+    const num = isExcl ? exclCount : inclCount;
+    const defaultIdent = `${isExcl ? 'E' : 'I'}${String(num).padStart(2, '0')}`;
+    const ident = (c.identifier && String(c.identifier).trim()) || defaultIdent;
+    const actualText = String(c.text || '').trim() || `${isExcl ? 'Exclusion' : 'Inclusion'} requirement ${ident}`;
+    const humanLabel = (c.label && String(c.label).trim()) || summarizeLabel(actualText, ident);
+
     const itemId = nextId('EligibilityCriterionItem');
     const critId = nextId('EligibilityCriterion');
     criterionIds.push(critId);
     eligibilityCriterionItems.push({
       id: itemId,
       extensionAttributes: [],
-      name: `${c.category === 'C25370' ? 'EXCL' : 'INCL'}_ITEM_${idx + 1}`,
-      label: `${c.category === 'C25370' ? 'Exclusion' : 'Inclusion'} Item ${idx + 1}`,
-      description: null,
-      text: c.text,
+      name: `${ident}_ITEM`,
+      label: humanLabel,
+      description: actualText,
+      text: actualText,
       dictionaryId: null,
       notes: [],
       instanceType: 'EligibilityCriterionItem'
@@ -258,11 +278,11 @@ export function buildUsdmJson(state) {
     eligibilityCriteria.push({
       id: critId,
       extensionAttributes: [],
-      name: `${c.category === 'C25370' ? 'EXCL' : 'INCL'}_${idx + 1}`,
-      label: `${c.category === 'C25370' ? 'Exclusion' : 'Inclusion'} Criterion ${idx + 1}`,
-      description: null,
+      name: ident,
+      label: humanLabel,
+      description: actualText,
       category: makeCTCode('eligibilityCategory', c.category || 'C25532'),
-      identifier: c.identifier || `${c.category === 'C25370' ? 'E' : 'I'}${String(idx + 1).padStart(2, '0')}`,
+      identifier: ident,
       criterionItemId: itemId,
       previousId: null,
       nextId: null,
@@ -418,33 +438,54 @@ export function buildUsdmJson(state) {
     if (i < encounters.length - 1) encounters[i].nextId = encounters[i + 1].id;
   }
 
-  // 12. Activities (linked list)
+  // 12. Activities (linked list) with proper clinical definedProcedures (satisfies CORE DDF00075)
+  const inferProcedure = (act) => {
+    if (act.procedureCode) {
+      return { code: act.procedureCode, decode: act.label || act.name, type: act.procedureType || 'Clinical Assessment' };
+    }
+    const hay = `${act.name || ''} ${act.label || ''} ${act.description || ''}`.toLowerCase();
+    if (/consent/.test(hay)) return { code: 'C16735', decode: 'Informed Consent', type: 'Consent Process' };
+    if (/vital|blood pressure|\bsbp\b|heart rate|weight|\bbmi\b/.test(hay)) return { code: 'C25714', decode: 'Vital Signs Measurement', type: 'Clinical Measurement' };
+    if (/\becg\b|electrocardiog/.test(hay)) return { code: 'C38054', decode: 'Electrocardiography', type: 'Diagnostic Cardiac Assessment' };
+    if (/\becho|echocardiog|\bct\b|\bhrct\b|\bmri\b|recist|imaging|radiolog|x-ray|\bscan\b|elastograph|fibroscan/.test(hay)) return { code: 'C17369', decode: 'Diagnostic Imaging', type: 'Radiology / Imaging' };
+    if (/biopsy|\bpk\b|pharmacokinetic|blood draw|biomarker|sample/.test(hay)) return { code: 'C15189', decode: 'Biospecimen Collection', type: 'Laboratory / PK Sampling' };
+    if (/lab|hematol|chemist|urinal|hba1c|egfr|hepatic|renal|pregnancy|virolog|hbv|hemolysis|hemoglobin/.test(hay)) return { code: 'C49286', decode: 'Clinical Laboratory Test', type: 'Laboratory Assessment' };
+    if (/physical|\becog\b|neurolog|\bexam\b|spirom|fev1|skin|\beasi\b|\bedss\b/.test(hay)) return { code: 'C20989', decode: 'Physical Examination', type: 'Clinical Examination' };
+    if (/adverse|\bae\b|\bsae\b|ctcae|\bdlt\b|safety|conmed|concomitant|hospital/.test(hay)) return { code: 'C41331', decode: 'Adverse Event Assessment', type: 'Safety Surveillance' };
+    if (/dispens|infusion|dose|dosing|admin|drug|medication/.test(hay)) return { code: 'C25372', decode: 'Intervention Administration', type: 'Drug Administration' };
+    if (/randomiz|\birt\b/.test(hay)) return { code: 'C25196', decode: 'Randomization', type: 'Study Allocation' };
+    if (/\bpro\b|\bepro\b|questionnaire|survey|quality of life|kccq|diary|eq-5d|pruritus/.test(hay)) return { code: 'C17005', decode: 'Patient Reported Outcome Assessment', type: 'Clinical Questionnaire' };
+    if (/\behr\b|medical history|demograph|chart/.test(hay)) return { code: 'C18772', decode: 'Medical History Review', type: 'Clinical Data Abstraction' };
+    return { code: 'C25218', decode: act.label || 'Clinical Assessment', type: 'Protocol Assessment' };
+  };
+
   const activities = [];
   const activityIdMap = new Map();
   for (const act of (state.activities || [])) {
     const id = nextId('Activity');
     activityIdMap.set(act.key, id);
+    const proc = inferProcedure(act);
     activities.push({
       id,
       extensionAttributes: [],
       name: act.name,
       label: act.label || act.name,
-      description: act.description || '',
+      description: act.description || `${act.label || act.name} performed per protocol schedule`,
       previousId: null,
       nextId: null,
       childIds: [],
-      definedProcedures: act.procedureCode ? [{
+      definedProcedures: [{
         id: nextId('Procedure'),
         extensionAttributes: [],
         name: `${act.name}_PROC`,
-        label: act.label || act.name,
-        description: act.description || null,
-        procedureType: act.procedureType || 'Clinical Assessment',
-        code: makeCode(act.procedureCode, act.label || act.name),
+        label: act.label || proc.decode,
+        description: act.description || proc.decode,
+        procedureType: proc.type,
+        code: makeCode(proc.code, proc.decode),
         studyInterventionId: null,
         notes: [],
         instanceType: 'Procedure'
-      }] : [],
+      }],
       biomedicalConceptIds: [],
       bcCategoryIds: [],
       bcSurrogateIds: [],

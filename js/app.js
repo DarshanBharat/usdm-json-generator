@@ -1728,69 +1728,127 @@ function handleAction(action, data) {
     refreshJsonPane(true);
     renderWorkspace();
   } else if (action === 'add-arm') {
-    const n = s.arms.length + 1;
-    s.arms.push({ key: `arm_${Date.now()}`, name: `ARM_${n}`, label: `Study Arm ${n}`, description: '', type: 'C174266', dataOriginType: 'C188866', dataOriginDescription: 'Prospective study data' });
+    const presets = [
+      { name: 'ARM_HIGH_DOSE', label: 'Investigational High-Dose Arm', type: 'C174266' },
+      { name: 'ARM_ACTIVE_COMP', label: 'Active Comparator Arm', type: 'C174267' },
+      { name: 'ARM_EXTENSION', label: 'Open-Label Extension Arm', type: 'C174266' },
+      { name: 'ARM_LOW_DOSE', label: 'Investigational Low-Dose Arm', type: 'C174266' }
+    ];
+    const p = presets[s.arms.length % presets.length];
+    const suffix = s.arms.some(a => a.name === p.name) ? `_${s.arms.length + 1}` : '';
+    s.arms.push({ key: `arm_${Date.now()}`, name: `${p.name}${suffix}`, label: `${p.label}${suffix ? ` ${s.arms.length + 1}` : ''}`, description: `Clinical participant group for ${p.label}`, type: p.type, dataOriginType: 'C188866', dataOriginDescription: 'Data collected prospectively during study conduct' });
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'remove-arm') {
     s.arms.splice(Number(data.idx), 1);
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'add-epoch') {
-    const n = s.epochs.length + 1;
-    s.epochs.push({ key: `ep_${Date.now()}`, name: `EPOCH_${n}`, label: `Epoch ${n}`, description: '', type: 'C101526' });
+    const presets = [
+      { name: 'EXTENSION_PERIOD', label: 'Open-Label Extension', type: 'C101526' },
+      { name: 'WASHOUT_PERIOD', label: 'Washout Period', type: 'C42872' },
+      { name: 'MAINTENANCE_PERIOD', label: 'Maintenance Treatment', type: 'C101526' },
+      { name: 'LONG_TERM_FOLLOWUP', label: 'Long-Term Follow-Up', type: 'C202578' }
+    ];
+    const p = presets[s.epochs.length % presets.length];
+    const suffix = s.epochs.some(e => e.name === p.name) ? `_${s.epochs.length + 1}` : '';
+    s.epochs.push({ key: `ep_${Date.now()}`, name: `${p.name}${suffix}`, label: p.label, description: `${p.label} study epoch`, type: p.type });
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'remove-epoch') {
     s.epochs.splice(Number(data.idx), 1);
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'add-element') {
     const n = s.elements.length + 1;
-    s.elements.push({ key: `el_${Date.now()}`, name: `ELEM_${n}`, label: `Element ${n}`, description: '', interventionKeys: [], startRule: '', endRule: '' });
+    s.elements.push({ key: `el_${Date.now()}`, name: `ELEM_REGIMEN_${n}`, label: `Extension Regimen ${n}`, description: 'Protocol-defined study treatment or observation element', interventionKeys: [], startRule: 'Completion of prior epoch', endRule: 'End of scheduled element period' });
     refreshJsonPane(true); renderWorkspace();
-    showToast(`Added Element ${n}`);
+    showToast(`Added Extension Regimen ${n}`);
   } else if (action === 'add-objective') {
     const n = s.objectives.length + 1;
+    const isPrim = n === 1;
     s.objectives.push({
-      level: n === 1 ? 'C85826' : 'C85827',
-      label: `Objective ${n}`,
-      text: 'Describe the clinical objective...',
-      endpoints: [{ level: n === 1 ? 'C94496' : 'C139173', label: `Endpoint ${n}`, text: 'Describe the endpoint measurement...', purpose: 'Evaluate clinical outcome' }]
+      level: isPrim ? 'C85826' : (n === 2 ? 'C85827' : 'C163559'),
+      label: isPrim ? 'Primary Efficacy Objective' : (n === 2 ? 'Secondary Safety Objective' : 'Exploratory Biomarker Objective'),
+      text: isPrim ? 'To evaluate the primary clinical efficacy outcome compared with control at End of Treatment.' : (n === 2 ? 'To evaluate the safety, tolerability, and laboratory profile throughout the study.' : 'To explore changes in pharmacodynamic and disease-related biomarkers from baseline.'),
+      endpoints: [{
+        level: isPrim ? 'C94496' : (n === 2 ? 'C139173' : 'C170559'),
+        label: isPrim ? 'Primary Clinical Efficacy Endpoint' : (n === 2 ? 'Incidence of Treatment-Emergent Adverse Events' : 'Change from Baseline in Biomarker Panel'),
+        text: isPrim ? 'Mean change from baseline to End of Treatment in the primary efficacy measure.' : (n === 2 ? 'Proportion of participants experiencing TEAEs, SAEs, or discontinuation due to AEs.' : 'Percent change from baseline to End of Treatment in circulating biomarker concentrations.'),
+        purpose: isPrim ? 'Primary efficacy evaluation' : 'Secondary / exploratory clinical assessment'
+      }]
     });
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'remove-objective') {
     s.objectives.splice(Number(data.idx), 1);
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'add-criterion') {
-    const n = s.eligibilityCriteria.length + 1;
-    s.eligibilityCriteria.push({ identifier: `I${String(n).padStart(2, '0')}`, category: 'C25532', text: 'New eligibility criterion...' });
+    const inclCount = s.eligibilityCriteria.filter(c => c.category !== 'C25370').length + 1;
+    const presets = [
+      { category: 'C25532', label: 'Written Informed Consent & Protocol Compliance', text: 'Willing and able to provide written informed consent and comply with all scheduled study visits and procedures.' },
+      { category: 'C25532', label: 'Adequate Hepatic and Renal Function', text: 'Adequate hepatic (ALT/AST <= 2.5x ULN) and renal function (eGFR >= 45 mL/min/1.73m2) at Screening.' },
+      { category: 'C25370', label: 'Recent Investigational Drug Exposure', text: 'Participation in another interventional clinical study or receipt of an investigational agent within 30 days prior to Screening.' },
+      { category: 'C25370', label: 'Pregnancy or Inadequate Contraception', text: 'Pregnant or breastfeeding females, or participants of childbearing potential unwilling to use highly effective contraception.' }
+    ];
+    const p = presets[s.eligibilityCriteria.length % presets.length];
+    const isExcl = p.category === 'C25370';
+    const countInCat = s.eligibilityCriteria.filter(c => (c.category === 'C25370') === isExcl).length + 1;
+    s.eligibilityCriteria.push({
+      identifier: `${isExcl ? 'E' : 'I'}${String(countInCat).padStart(2, '0')}`,
+      category: p.category,
+      label: p.label,
+      text: p.text
+    });
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'remove-criterion') {
     s.eligibilityCriteria.splice(Number(data.idx), 1);
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'add-intervention') {
     const n = s.interventions.length + 1;
-    s.interventions.push({ key: `iv_${Date.now()}`, name: `INTERVENTION_${n}`, label: `Study Drug ${n}`, description: '', role: 'C41161', type: 'C1909', doseValue: 50, doseUnit: 'C28253', route: 'C38288', frequency: 'C25473' });
+    s.interventions.push({ key: `iv_${Date.now()}`, name: `ACTIVE_COMPARATOR_${n}`, label: `Active Comparator ${n * 25} mg`, description: 'Standard-of-care or investigational study intervention', role: n === 1 ? 'C41161' : 'C68609', type: 'C1909', doseValue: n * 25, doseUnit: 'C28253', route: 'C38288', frequency: 'C25473' });
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'remove-intervention') {
     s.interventions.splice(Number(data.idx), 1);
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'add-visit') {
-    const n = s.encounters.length + 1;
-    const lastDay = s.encounters.length ? Number(s.encounters[s.encounters.length - 1].day) : -7;
+    const lastDay = s.encounters.length ? Number(s.encounters[s.encounters.length - 1].day) : -14;
+    const newDay = lastDay + 14;
+    const weekNum = Math.max(1, Math.round(newDay / 7));
     const key = `v_${Date.now()}`;
+    const baseName = `WEEK_${weekNum}_VISIT`;
+    const uniqueName = s.encounters.some(e => e.name === baseName) ? `${baseName}_D${newDay}` : baseName;
     s.encounters.push({
-      key, name: `V${n}`, label: `Visit ${n}`,
+      key,
+      name: uniqueName,
+      label: `Week ${weekNum} Visit`,
       epochKey: s.epochs[s.epochs.length - 1]?.key || '',
-      day: lastDay + 14, timingLabel: `Day ${lastDay + 14}`,
-      windowLower: 2, windowUpper: 2, setting: 'C211570', contactMode: 'C175574'
+      day: newDay,
+      timingLabel: `Week ${weekNum} (Day ${newDay})`,
+      windowLower: 3,
+      windowUpper: 3,
+      setting: 'C211570',
+      contactMode: 'C175574'
     });
-    s.soaMatrix[key] = s.activities[0] ? [s.activities[0].key] : [];
+    s.soaMatrix[key] = s.activities.length > 1 ? [s.activities[1].key] : (s.activities[0] ? [s.activities[0].key] : []);
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'remove-visit') {
     const removed = s.encounters.splice(Number(data.idx), 1)[0];
     if (removed) delete s.soaMatrix[removed.key];
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'add-activity') {
-    const n = s.activities.length + 1;
-    s.activities.push({ key: `act_${Date.now()}`, name: `ACTIVITY_${n}`, label: `Clinical Activity ${n}`, description: '' });
+    const activityLibrary = [
+      { name: 'PHYSICAL_EXAM', label: 'Complete Physical Examination', description: 'Comprehensive head-to-toe clinical physical examination' },
+      { name: 'URINALYSIS', label: 'Urinalysis & Microscopy', description: 'Urine dipstick for protein, glucose, blood, and microscopy if indicated' },
+      { name: 'PREGNANCY_TEST', label: 'Serum / Urine Pregnancy Test', description: 'Beta-hCG pregnancy testing for participants of childbearing potential' },
+      { name: 'PK_BLOOD_SAMPLE', label: 'Pharmacokinetic (PK) Blood Draw', description: 'Pre-dose and post-dose plasma collection for drug concentration assay' },
+      { name: 'EQ5D_QOL_SURVEY', label: 'Quality of Life (EQ-5D-5L) Survey', description: 'Validated health-related quality of life patient-reported outcome' },
+      { name: 'BIOMARKER_PANEL', label: 'Exploratory Biomarker Blood Draw', description: 'Serum and plasma aliquots for translational biomarker profiling' },
+      { name: 'MEDICAL_HISTORY', label: 'Demographics & Medical History', description: 'Capture baseline demographics, medical/surgical history, and prior therapies' },
+      { name: 'CONMED_REVIEW', label: 'Concomitant Medication Review', description: 'Review all prescription, OTC, and herbal concomitant medications' }
+    ];
+    const existingNames = new Set(s.activities.map(a => a.name));
+    const pickAct = activityLibrary.find(a => !existingNames.has(a.name)) || {
+      name: `CLINICAL_ASSESSMENT_${s.activities.length + 1}`,
+      label: `Targeted Clinical Assessment ${s.activities.length + 1}`,
+      description: 'Protocol-specified clinical evaluation'
+    };
+    s.activities.push({ key: `act_${Date.now()}`, ...pickAct });
     refreshJsonPane(true); renderWorkspace();
   } else if (action === 'toggle-soa-edit') {
     appState.soaEditMode = !appState.soaEditMode;
